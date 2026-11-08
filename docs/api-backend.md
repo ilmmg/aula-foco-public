@@ -1,5 +1,7 @@
 # API del backend
 
+**Documentación:** [Español](api-backend.md) · [English](en/backend-api.md)
+
 Base URL local: `http://localhost:3000`
 
 Todas las respuestas HTTP son JSON. Los identificadores deben cumplir:

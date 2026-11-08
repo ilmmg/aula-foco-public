@@ -1,5 +1,7 @@
 # Protocolo del núcleo de decisión — Aula Foco v1
 
+**Documentación:** [Español](protocolo-nucleo.md) · [English](en/protocol-core.md)
+
 Estado: borrador normativo · Implementación de referencia: [`core/`](../core) (TypeScript) · Vectores: [`core/vectors/conformance.json`](../core/vectors/conformance.json)
 
 Este documento define **cuándo el teléfono del alumno debe estar bloqueado**. Las implementaciones nativas (Swift en iOS, Kotlin en Android) y el backend deben comportarse exactamente igual que la implementación de referencia; los vectores de conformidad son la prueba de eso.

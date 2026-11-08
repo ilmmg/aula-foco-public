@@ -1,5 +1,7 @@
 # Seguridad
 
+**Documentación:** [Español](seguridad.md) · [English](en/security.md)
+
 ## Alcance
 
 Este documento describe las garantías del núcleo y la postura real del backend

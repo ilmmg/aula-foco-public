@@ -1,5 +1,7 @@
 # Aula Foco
 
+**Documentation:** [Español](README.md) · [English](docs/en/README.md)
+
 Sistema de control parental educativo no invasivo para escuelas con modalidad
 BYOD (*Bring Your Own Device*). Un docente puede solicitar el bloqueo temporal
 de los teléfonos de un aula, pero el dispositivo del alumno solo aplica el

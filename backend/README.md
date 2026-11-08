@@ -1,5 +1,7 @@
 # Backend de Aula Foco
 
+**Documentation:** [Español](README.md) · [English](../docs/en/backend.md)
+
 Servicio HTTP y WebSocket del MVP de Aula Foco. Administra la información de
 la escuela, genera los padrones firmados, firma atestaciones de hora, almacena
 declaraciones y órdenes, las entrega a los teléfonos conectados y recibe

@@ -1,0 +1,108 @@
+# Aula Foco
+
+**Documentation:** [English](README.md) · [Español](../../README.md)
+
+Aula Foco is a non-invasive educational parental-control system for BYOD
+schools. A teacher can request a temporary classroom phone lock, but a
+student device applies it only when both conditions hold:
+
+1. a valid authorization from the student's guardians; and
+2. a signed command from a teacher authorized for that classroom.
+
+The decision is made locally on the student phone using a trusted clock. The
+network distributes messages, synchronizes time, and carries acknowledgements;
+it is not required to reevaluate a decision that has already been received.
+
+> **Project status:** technical prototype / MVP. The core has conformance tests;
+> the backend provides a working development and integration API. Do not deploy
+> this system in a school until authentication, authorization, key management,
+> auditing, privacy, and legal/operational review are complete.
+
+## Contents
+
+| Path | Responsibility |
+|---|---|
+| [`core/`](../../core) | Portable decision engine: JWS, canonical JSON, trusted clock, authorizations, sessions, and lock decisions. |
+| [`backend/`](../../backend) | Node.js service for schools: SQLite, time attestation, enrollment, rosters, relay, WebSocket, and acknowledgements. |
+| [`protocol-core.md`](protocol-core.md) | Normative protocol specification. |
+| [`architecture.md`](architecture.md) | Components, data flows, boundaries, and design decisions. |
+| [`backend-api.md`](backend-api.md) | HTTP and WebSocket API reference. |
+| [`operations.md`](operations.md) | Installation, configuration, operation, backups, and diagnostics. |
+| [`security.md`](security.md) | Threat model, current controls, MVP risks, and production checklist. |
+
+## Quick start
+
+Requirements: Node.js `>= 22.18` and npm.
+
+```bash
+cd core
+npm install
+npm run check
+
+cd ../backend
+npm install
+npm run check
+npm start
+```
+
+The backend listens on `http://localhost:3000` by default and creates
+`./data/aulafoco.db`. A new database is initialized with development data:
+`escuela-demo` and classroom `aula-101`.
+
+Check the service:
+
+```bash
+curl http://localhost:3000/health
+```
+
+## Architecture
+
+```text
+Guardian ──signs authorization/revocation──┐
+                                           │
+Teacher ──signs lock/unlock command────────┼──> Backend ──HTTP/WS──> Student phone
+                                           │                         │
+School ──signs rosters────────────────────┘                         └─ local decision
+                                                                      with @aulafoco/core
+Backend ──signs time attestation─────────────────────────────────────┘
+```
+
+The backend stores and distributes signed messages, but it does not replace
+the local decision engine. `core` is the reference implementation that future
+Swift and Kotlin ports must reproduce.
+
+## Component status
+
+| Component | Status |
+|---|---|
+| Core protocol | Normative v1 draft documented. |
+| `core/` TypeScript | Reference implementation and conformance tests. |
+| Backend | Functional development/integration MVP. |
+| Guardian app | Pending. |
+| Teacher app | Pending. |
+| Native iOS module | Pending: `FamilyControls`, `ManagedSettings`, `DeviceActivity`. |
+| Native Android module | Pending: `AccessibilityService` / `DevicePolicyManager`. |
+| Backend authentication and authorization | Required before production. |
+| KMS/HSM key management | Required before production. |
+
+## Security boundary
+
+The core is designed to prevent clock advancement, stale-session replay,
+cross-classroom commands, and blocking without valid guardian authorization.
+The MVP backend does not yet provide operator authentication, RBAC, rate
+limiting, immutable audit logs, or protected key storage. See
+[`security.md`](security.md) before exposing it beyond localhost.
+
+## Contributing
+
+1. Read the [core protocol](protocol-core.md) before changing decision rules.
+2. Keep behavior portable; add tests and update vectors for core changes.
+3. Run `npm run check` in both `core` and `backend`.
+4. Never commit private keys, real SQLite databases, personal data, or `.env`
+   files.
+5. Document API, protocol, persistence, and security changes.
+
+## License
+
+The repository does not currently declare an open-source license. Do not assume
+redistribution rights until a `LICENSE` file is added.

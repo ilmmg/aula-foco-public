@@ -1,5 +1,7 @@
 # Arquitectura de Aula Foco
 
+**Documentación:** [Español](arquitectura.md) · [English](en/architecture.md)
+
 ## Objetivo
 
 Aula Foco separa la **distribución** de mensajes de la **decisión de bloqueo**.
