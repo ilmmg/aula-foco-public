@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Aula Foco Alumno",
+    "slug": "aula-foco-student",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#4f46e5"
+    },
+    "android": {
+      "package": "com.aulafoco.student",
+      "adaptiveIcon": {
+        "backgroundColor": "#4f46e5"
+      },
+      "permissions": [
+        "SYSTEM_ALERT_WINDOW",
+        "BIND_ACCESSIBILITY_SERVICE",
+        "FOREGROUND_SERVICE",
+        "INTERNET",
+        "ACCESS_NETWORK_STATE"
+      ]
+    }
+  }
+}
