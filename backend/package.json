@@ -1,0 +1,28 @@
+{
+  "name": "@aulafoco/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Backend del MVP de Aula Foco: atestaciones de hora, relevo de mensajes y gestión de padrones.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "node --watch src/index.ts",
+    "start": "node src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck"
+  },
+  "dependencies": {
+    "hono": "^4.7.0",
+    "@hono/node-server": "^1.14.0",
+    "better-sqlite3": "^11.8.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^26.6.6",
+    "@types/ws": "^8.18.0",
+    "typescript": "^7.0.2"
+  }
+}
