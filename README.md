@@ -150,8 +150,9 @@ La referencia completa de endpoints está en [`docs/api-backend.md`](docs/api-ba
 | Protocolo del núcleo | Borrador normativo v1 documentado. |
 | `core/` TypeScript | Implementación de referencia y pruebas de conformidad. |
 | Backend | MVP funcional para desarrollo e integración. |
-| App del tutor | Pendiente; interfaz y flujo de firma. |
-| App del docente | Pendiente; interfaz y generación de órdenes. |
+| App del tutor | Implementada en web (PWA) con firmas ES256 (Web Crypto API). |
+| App del docente | Implementada en web (PWA) con control de aula y monitoreo en vivo. |
+| Portal escolar / enrolamiento | Implementado en web (PWA) con generación de QR presencial. |
 | Módulo nativo iOS | Pendiente: `FamilyControls`, `ManagedSettings`, `DeviceActivity`. |
 | Módulo nativo Android | Pendiente: `AccessibilityService` / `DevicePolicyManager`. |
 | Autenticación y autorización del backend | Pendiente antes de producción. |
