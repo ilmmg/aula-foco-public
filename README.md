@@ -1,14 +1,188 @@
 # Aula Foco
 
-Control parental educativo no invasivo para escuelas BYOD. El docente puede bloquear temporalmente los teléfonos del aula, solo si el tutor lo autorizó y dentro del horario que el tutor firmó.
+Sistema de control parental educativo no invasivo para escuelas con modalidad
+BYOD (*Bring Your Own Device*). Un docente puede solicitar el bloqueo temporal
+de los teléfonos de un aula, pero el dispositivo del alumno solo aplica el
+bloqueo cuando coinciden:
 
-## Estado
+1. una autorización vigente de sus tutores; y
+2. una orden firmada por un docente autorizado para esa aula.
+
+La decisión se toma localmente en el teléfono del alumno con un reloj confiable.
+La red sirve para distribuir mensajes, sincronizar la hora y reportar acuses;
+no es necesaria para reevaluar una decisión ya recibida.
+
+> **Estado del proyecto:** prototipo técnico / MVP. El núcleo tiene pruebas de
+> conformidad; el backend tiene una API funcional para desarrollo e integración.
+> No debe desplegarse en una escuela sin completar autenticación, autorización,
+> gestión segura de claves, auditoría y revisión legal/operativa.
+
+## Índice
+
+- [Qué contiene](#qué-contiene)
+- [Arquitectura](#arquitectura)
+- [Inicio rápido](#inicio-rápido)
+- [Comandos](#comandos)
+- [Documentación técnica](#documentación-técnica)
+- [Estado por componente](#estado-por-componente)
+- [Modelo de seguridad](#modelo-de-seguridad)
+- [Contribuir](#contribuir)
+- [Licencia](#licencia)
+
+## Qué contiene
+
+| Ruta | Responsabilidad |
+|---|---|
+| [`core/`](core) | Núcleo portable de decisión: JWS, JSON canónico, reloj confiable, autorizaciones, sesiones y decisión de bloqueo. |
+| [`backend/`](backend) | Servicio Node.js para escuelas: SQLite, emisión de hora, enrolamiento, padrones, relay, WebSocket y acuses. |
+| [`docs/protocolo-nucleo.md`](docs/protocolo-nucleo.md) | Especificación normativa del comportamiento que deben replicar todas las plataformas. |
+| [`docs/arquitectura.md`](docs/arquitectura.md) | Componentes, flujos de datos, límites y decisiones de diseño. |
+| [`docs/api-backend.md`](docs/api-backend.md) | Referencia de endpoints HTTP y del protocolo WebSocket. |
+| [`docs/operaciones.md`](docs/operaciones.md) | Instalación, configuración, desarrollo, persistencia y diagnóstico. |
+| [`docs/seguridad.md`](docs/seguridad.md) | Amenazas, controles actuales, riesgos del MVP y requisitos antes de producción. |
+
+## Arquitectura
+
+```text
+Tutor ──firma autorización/revocación──┐
+                                       │
+Docente ──firma orden lock/unlock──────┼──> Backend ──HTTP/WS──> Teléfono alumno
+                                       │                         │
+Escuela ──firma padrones────────────────┘                         └─ decide localmente
+                                                                    con @aulafoco/core
+Backend ──firma atestación de hora─────────────────────────────────┘
+```
+
+El backend conserva y distribuye mensajes firmados, pero no reemplaza la
+decisión local. El módulo `core` es la referencia que deben portar iOS y
+Android y sus vectores de conformidad son la fuente común de pruebas.
+
+## Inicio rápido
+
+### Requisitos
+
+- Node.js `>= 22.18`
+- npm
+- Windows, macOS o Linux
+
+### Núcleo
+
+```bash
+cd core
+npm install
+npm run check
+```
+
+`check` ejecuta el typecheck y las pruebas de Node. `vectors` regenera los
+vectores de conformidad:
+
+```bash
+npm run vectors
+```
+
+### Backend
+
+```bash
+cd backend
+npm install
+npm run check
+npm start
+```
+
+El backend escucha por defecto en `http://localhost:3000` y crea una base
+SQLite en `./data/aulafoco.db`. Al iniciar una base nueva crea datos de demo:
+la escuela `escuela-demo` y el aula `aula-101`.
+
+Variables disponibles:
+
+| Variable | Por defecto | Uso |
+|---|---:|---|
+| `PORT` | `3000` | Puerto HTTP y WebSocket. |
+| `DB_PATH` | `./data/aulafoco.db` | Ruta de la base SQLite. |
+
+Para comprobar que está activo:
+
+```bash
+curl http://localhost:3000/health
+```
+
+La referencia completa de endpoints está en [`docs/api-backend.md`](docs/api-backend.md).
+
+## Comandos
+
+### `core`
+
+| Comando | Resultado |
+|---|---|
+| `npm run check` | Typecheck y pruebas completas. |
+| `npm test` | Pruebas del núcleo. |
+| `npm run typecheck` | Verificación de tipos sin ejecutar pruebas. |
+| `npm run vectors` | Regeneración de `vectors/conformance.json`. |
+
+### `backend`
+
+| Comando | Resultado |
+|---|---|
+| `npm run check` | Typecheck del backend. |
+| `npm start` | Servidor HTTP y WebSocket. |
+| `npm run dev` | Servidor con `node --watch`. |
+
+## Documentación técnica
+
+- **[Protocolo del núcleo](docs/protocolo-nucleo.md):** formato de mensajes,
+  orden de validación, reloj confiable, ventanas, sesiones, kill-switch y
+  política por defecto.
+- **[Arquitectura](docs/arquitectura.md):** responsabilidades de cada módulo,
+  persistencia, flujos y límites entre backend y dispositivo.
+- **[API del backend](docs/api-backend.md):** endpoints, cuerpos, respuestas,
+  códigos de error y WebSocket.
+- **[Operaciones](docs/operaciones.md):** puesta en marcha, configuración,
+  respaldo, actualización, pruebas y diagnóstico.
+- **[Seguridad](docs/seguridad.md):** modelo de amenazas, secretos, exposición
+  del MVP y checklist de endurecimiento.
+
+## Estado por componente
 
 | Componente | Estado |
 |---|---|
-| [Protocolo del núcleo](docs/protocolo-nucleo.md) | Borrador normativo v1 |
-| [`core/`](core) — núcleo de decisión (TypeScript) | Implementado y probado |
-| Backend (atestaciones de hora, relevo de mensajes, acuses) | Pendiente |
-| App del tutor y del docente (React Native o Flutter) | Pendiente (diseño en Figma) |
-| Módulo nativo iOS (FamilyControls / ManagedSettings / DeviceActivity) | Pendiente: portar el núcleo a Swift |
-| Módulo nativo Android (AccessibilityService / DevicePolicyManager) | Pendiente: portar el núcleo a Kotlin |
+| Protocolo del núcleo | Borrador normativo v1 documentado. |
+| `core/` TypeScript | Implementación de referencia y pruebas de conformidad. |
+| Backend | MVP funcional para desarrollo e integración. |
+| App del tutor | Pendiente; interfaz y flujo de firma. |
+| App del docente | Pendiente; interfaz y generación de órdenes. |
+| Módulo nativo iOS | Pendiente: `FamilyControls`, `ManagedSettings`, `DeviceActivity`. |
+| Módulo nativo Android | Pendiente: `AccessibilityService` / `DevicePolicyManager`. |
+| Autenticación y autorización del backend | Pendiente antes de producción. |
+| Gestión de claves en KMS/HSM | Pendiente antes de producción. |
+
+## Modelo de seguridad
+
+El diseño busca que:
+
+- una red o docente de otra aula no pueda fabricar una orden válida;
+- cambiar la hora o zona horaria no adelante el reloj confiable;
+- una orden vieja no reactive una sesión terminada;
+- una revocación del tutor prevalezca sobre la autorización;
+- el bloqueo expire por la sesión o por el fin de la ventana autorizada.
+
+El MVP todavía **no** implementa autenticación de operadores, control de acceso,
+rotación segura de secretos, rate limiting, auditoría inmutable ni cifrado de
+la base en reposo. Estos límites están detallados en
+[`docs/seguridad.md`](docs/seguridad.md) y son bloqueantes para un despliegue
+real.
+
+## Contribuir
+
+1. Leer el [protocolo del núcleo](docs/protocolo-nucleo.md) antes de modificar
+   reglas de decisión.
+2. Mantener el comportamiento multiplataforma: cualquier cambio del núcleo debe
+   incluir pruebas y, cuando corresponda, actualizar los vectores.
+3. Ejecutar `npm run check` en `core` y `backend`.
+4. No incluir claves privadas, bases SQLite reales, datos personales ni archivos
+   de entorno en commits.
+5. Documentar cambios de API, protocolo, persistencia o seguridad.
+
+## Licencia
+
+Este repositorio todavía no declara una licencia de código abierto. No asumir
+permisos de redistribución hasta que se agregue un archivo `LICENSE`.
