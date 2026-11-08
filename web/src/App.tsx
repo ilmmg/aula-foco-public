@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Shield, School, UserCheck, GraduationCap } from 'lucide-react';
+import { Shield, School, UserCheck, GraduationCap, Smartphone } from 'lucide-react';
 import { SchoolAdmin } from './views/SchoolAdmin.tsx';
 import { TutorView } from './views/TutorView.tsx';
 import { TeacherView } from './views/TeacherView.tsx';
+import { StudentSimulator } from './views/StudentSimulator.tsx';
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<'admin' | 'tutor' | 'teacher'>('teacher');
+  const [activeTab, setActiveTab] = useState<'admin' | 'tutor' | 'teacher' | 'simulator'>('simulator');
   const [schoolId, setSchoolId] = useState('escuela-demo');
 
   return (
@@ -58,6 +59,17 @@ export function App() {
               <GraduationCap className="w-4 h-4" />
               <span>Docente</span>
             </button>
+            <button
+              onClick={() => setActiveTab('simulator')}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                activeTab === 'simulator'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-indigo-600 hover:text-indigo-900'
+              }`}
+            >
+              <Smartphone className="w-4 h-4" />
+              <span>Simulador Alumno</span>
+            </button>
           </nav>
         </div>
       </header>
@@ -67,6 +79,7 @@ export function App() {
         {activeTab === 'admin' && <SchoolAdmin schoolId={schoolId} />}
         {activeTab === 'tutor' && <TutorView schoolId={schoolId} />}
         {activeTab === 'teacher' && <TeacherView schoolId={schoolId} />}
+        {activeTab === 'simulator' && <StudentSimulator schoolId={schoolId} />}
       </main>
 
       <footer className="border-t border-slate-200 py-4 text-center text-xs text-slate-400 bg-white">

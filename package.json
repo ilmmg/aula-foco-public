@@ -1,0 +1,16 @@
+{
+  "name": "aula-foco-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Aula Foco: Sistema de control parental educativo no invasivo con protocolo de dos llaves",
+  "scripts": {
+    "test": "npm run test:core && npm run test:backend && npm run test:android",
+    "test:core": "npm --prefix core test",
+    "test:backend": "npm --prefix backend test",
+    "test:android": "npm --prefix android test",
+    "check": "npm --prefix core run check && npm --prefix backend run check && npm --prefix web run build && npm --prefix android run typecheck",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:web": "npm --prefix web run dev",
+    "dev:android": "npm --prefix android run start"
+  }
+}

@@ -21,6 +21,9 @@
         "INTERNET",
         "ACCESS_NETWORK_STATE"
       ]
-    }
+    },
+    "plugins": [
+      "./plugins/withAulaFocoNative.js"
+    ]
   }
 }
