@@ -24,6 +24,7 @@
 2. [Arquitectura](arquitectura.md)
 3. [Operaciones](operaciones.md)
 4. [Seguridad](seguridad.md)
+5. [Plan de implementación](plan-implementacion.md)
 
 ## Mapa de documentación
 
@@ -34,6 +35,7 @@
 | [API del backend](api-backend.md) | Integradores | ¿Qué endpoints y mensajes existen? |
 | [Operaciones](operaciones.md) | Desarrollo/DevOps | ¿Cómo se instala, ejecuta y diagnostica? |
 | [Seguridad](seguridad.md) | Revisores | ¿Qué protege el sistema y qué falta para producción? |
+| [Plan de implementación](plan-implementacion.md) | Equipo técnico | ¿Qué se construye en cada sprint, con qué dependencias y en qué orden? |
 
 ## Flujo de lectura
 

@@ -58,6 +58,7 @@ it is not required to reevaluate a decision that has already been received.
 | [`backend-api.md`](backend-api.md) | HTTP and WebSocket API reference. |
 | [`operations.md`](operations.md) | Installation, configuration, operation, backups, and diagnostics. |
 | [`security.md`](security.md) | Threat model, current controls, MVP risks, and production checklist. |
+| [`implementation-plan.md`](implementation-plan.md) | Sprint plan: reference repositories, files, dependencies, and how modules connect. |
 
 ## Quick start
 

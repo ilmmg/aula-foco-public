@@ -71,6 +71,7 @@ no es necesaria para reevaluar una decisión ya recibida.
 | [`docs/api-backend.md`](docs/api-backend.md) | Referencia de endpoints HTTP y del protocolo WebSocket. |
 | [`docs/operaciones.md`](docs/operaciones.md) | Instalación, configuración, desarrollo, persistencia y diagnóstico. |
 | [`docs/seguridad.md`](docs/seguridad.md) | Amenazas, controles actuales, riesgos del MVP y requisitos antes de producción. |
+| [`docs/plan-implementacion.md`](docs/plan-implementacion.md) | Plan por sprints: repositorios de referencia, archivos, dependencias y conexiones entre módulos. |
 
 ## Arquitectura
 
@@ -185,6 +186,9 @@ La referencia completa de endpoints está en [`docs/api-backend.md`](docs/api-ba
   respaldo, actualización, pruebas y diagnóstico.
 - **[Seguridad](docs/seguridad.md):** modelo de amenazas, secretos, exposición
   del MVP y checklist de endurecimiento.
+- **[Plan de implementación](docs/plan-implementacion.md):** sprints técnicos,
+  veredicto sobre cada repositorio open-source de referencia, dependencias
+  exactas y ruta crítica.
 
 ## Estado por componente
 
