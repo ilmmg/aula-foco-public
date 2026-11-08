@@ -2,6 +2,12 @@
 
 **Documentation:** [English](backend.md) · [Español](../../backend/README.md)
 
+> **Backend MVP:** persist, sign, deliver, and observe; never decide.
+
+[![API](https://img.shields.io/badge/API-HTTP%20%2B%20WebSocket-0ea5e9?style=flat-square)](backend-api.md)
+[![Runtime](https://img.shields.io/badge/runtime-Node.js%2022%2B-339933?style=flat-square&logo=node.js&logoColor=white)](operations.md)
+[![Storage](https://img.shields.io/badge/storage-SQLite-003b57?style=flat-square)](architecture.md)
+
 The backend is the HTTP and WebSocket service for the Aula Foco MVP. It stores
 school data, creates signed rosters, signs time attestations, stores and
 relays signed statements and commands, delivers them to connected student

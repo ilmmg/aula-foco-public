@@ -2,6 +2,16 @@
 
 **Documentation:** [English](README.md) · [Español](../../README.md)
 
+> **Educational control, consent first.**
+>
+> A BYOD system where locking requires guardian authorization, a teacher
+> command, and a trusted clock at the same time.
+
+[![Core checks](https://img.shields.io/badge/core-checks%20passing-2ea44f?style=flat-square&logo=github)](../../core)
+[![Backend](https://img.shields.io/badge/backend-MVP-f59e0b?style=flat-square)](../../backend)
+[![Protocol](https://img.shields.io/badge/protocol-v1%20draft-6366f1?style=flat-square)](protocol-core.md)
+[![Docs](https://img.shields.io/badge/docs-EN%20%2B%20ES-0ea5e9?style=flat-square)](../README.md)
+
 Aula Foco is a non-invasive educational parental-control system for BYOD
 schools. A teacher can request a temporary classroom phone lock, but a
 student device applies it only when both conditions hold:
@@ -18,12 +28,31 @@ it is not required to reevaluate a decision that has already been received.
 > this system in a school until authentication, authorization, key management,
 > auditing, privacy, and legal/operational review are complete.
 
+## At a glance
+
+| Decision core | Distribution | Experience |
+|---|---|---|
+| Pure, portable, tested TypeScript | Node.js + SQLite + HTTP/WebSocket | Web/PWA and evolving Android client |
+| 60 tests and conformance vectors | Signed rosters and messages | Guardian, teacher, and student |
+
+<p align="center">
+  <a href="../README.md"><strong>Explore the documentation</strong></a>
+  ·
+  <a href="backend-api.md">API</a>
+  ·
+  <a href="security.md">Security</a>
+  ·
+  <a href="operations.md">Operations</a>
+</p>
+
 ## Contents
 
 | Path | Responsibility |
 |---|---|
 | [`core/`](../../core) | Portable decision engine: JWS, canonical JSON, trusted clock, authorizations, sessions, and lock decisions. |
 | [`backend/`](../../backend) | Node.js service for schools: SQLite, time attestation, enrollment, rosters, relay, WebSocket, and acknowledgements. |
+| [`web/`](../../web) | Web/PWA school administration, guardian signing, and teacher console. |
+| [`android/`](../../android) | Student Android application and native enforcement bridge. |
 | [`protocol-core.md`](protocol-core.md) | Normative protocol specification. |
 | [`architecture.md`](architecture.md) | Components, data flows, boundaries, and design decisions. |
 | [`backend-api.md`](backend-api.md) | HTTP and WebSocket API reference. |
@@ -57,6 +86,18 @@ curl http://localhost:3000/health
 
 ## Architecture
 
+```mermaid
+flowchart LR
+  G[👨‍👩‍👧 Guardian<br/>authorization] -->|ES256 JWS| B[(Backend)]
+  T[👩‍🏫 Teacher<br/>command] -->|ES256 JWS| B
+  S[🏫 School<br/>rosters] -->|ES256 JWS| B
+  B -->|HTTP / WebSocket| D[📱 Student phone]
+  B -->|signed time| D
+  D --> C[@aulafoco/core]
+  C -->|decide / plan| P[Native policy]
+  P --> D
+```
+
 ```text
 Guardian ──signs authorization/revocation──┐
                                            │
@@ -71,6 +112,8 @@ The backend stores and distributes signed messages, but it does not replace
 the local decision engine. `core` is the reference implementation that future
 Swift and Kotlin ports must reproduce.
 
+> **Guiding rule:** the backend transports; the device verifies and decides.
+
 ## Component status
 
 | Component | Status |
@@ -78,8 +121,8 @@ Swift and Kotlin ports must reproduce.
 | Core protocol | Normative v1 draft documented. |
 | `core/` TypeScript | Reference implementation and conformance tests. |
 | Backend | Functional development/integration MVP. |
-| Guardian app | Pending. |
-| Teacher app | Pending. |
+| Web/PWA | School enrollment, guardian signatures, and teacher console in progress. |
+| Android client | Expo + Kotlin integration in progress. |
 | Native iOS module | Pending: `FamilyControls`, `ManagedSettings`, `DeviceActivity`. |
 | Native Android module | Pending: `AccessibilityService` / `DevicePolicyManager`. |
 | Backend authentication and authorization | Required before production. |

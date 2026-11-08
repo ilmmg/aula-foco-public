@@ -2,6 +2,12 @@
 
 **Documentation:** [Español](README.md) · [English](../docs/en/backend.md)
 
+> **Backend MVP:** persistir, firmar, distribuir y observar; no decidir.
+
+[![API](https://img.shields.io/badge/API-HTTP%20%2B%20WebSocket-0ea5e9?style=flat-square)](../docs/api-backend.md)
+[![Runtime](https://img.shields.io/badge/runtime-Node.js%2022%2B-339933?style=flat-square&logo=node.js&logoColor=white)](../docs/operaciones.md)
+[![Storage](https://img.shields.io/badge/storage-SQLite-003b57?style=flat-square)](../docs/arquitectura.md)
+
 Servicio HTTP y WebSocket del MVP de Aula Foco. Administra la información de
 la escuela, genera los padrones firmados, firma atestaciones de hora, almacena
 declaraciones y órdenes, las entrega a los teléfonos conectados y recibe

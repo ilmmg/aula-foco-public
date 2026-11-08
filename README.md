@@ -2,6 +2,16 @@
 
 **Documentation:** [Español](README.md) · [English](docs/en/README.md)
 
+> **Control educativo, consentimiento primero.**
+>
+> Un sistema BYOD donde el bloqueo solo ocurre cuando coinciden la autorización
+> de los tutores, la orden del docente y un reloj confiable.
+
+[![Core checks](https://img.shields.io/badge/core-checks%20passing-2ea44f?style=flat-square&logo=github)](core)
+[![Backend](https://img.shields.io/badge/backend-MVP-f59e0b?style=flat-square)](backend)
+[![Protocol](https://img.shields.io/badge/protocol-v1%20draft-6366f1?style=flat-square)](docs/protocolo-nucleo.md)
+[![Docs](https://img.shields.io/badge/docs-ES%20%2B%20EN-0ea5e9?style=flat-square)](docs)
+
 Sistema de control parental educativo no invasivo para escuelas con modalidad
 BYOD (*Bring Your Own Device*). Un docente puede solicitar el bloqueo temporal
 de los teléfonos de un aula, pero el dispositivo del alumno solo aplica el
@@ -18,6 +28,23 @@ no es necesaria para reevaluar una decisión ya recibida.
 > conformidad; el backend tiene una API funcional para desarrollo e integración.
 > No debe desplegarse en una escuela sin completar autenticación, autorización,
 > gestión segura de claves, auditoría y revisión legal/operativa.
+
+## En una mirada
+
+| Núcleo de decisión | Distribución | Experiencia |
+|---|---|---|
+| TypeScript puro, portable y probado | Node.js + SQLite + HTTP/WebSocket | Web/PWA y cliente Android en evolución |
+| 60 pruebas y vectores de conformidad | Padrones y mensajes firmados | Tutor, docente y alumno |
+
+<p align="center">
+  <a href="docs/README.md"><strong>Explorar la documentación</strong></a>
+  ·
+  <a href="docs/api-backend.md">API</a>
+  ·
+  <a href="docs/seguridad.md">Seguridad</a>
+  ·
+  <a href="docs/operaciones.md">Operaciones</a>
+</p>
 
 ## Índice
 
@@ -47,6 +74,18 @@ no es necesaria para reevaluar una decisión ya recibida.
 
 ## Arquitectura
 
+```mermaid
+flowchart LR
+  G[👨‍👩‍👧 Tutor<br/>autorización] -->|JWS ES256| B[(Backend)]
+  T[👩‍🏫 Docente<br/>orden] -->|JWS ES256| B
+  S[🏫 Escuela<br/>padrones] -->|JWS ES256| B
+  B -->|HTTP / WebSocket| D[📱 Teléfono alumno]
+  B -->|hora firmada| D
+  D --> C[@aulafoco/core]
+  C -->|decide / plan| P[Política nativa]
+  P --> D
+```
+
 ```text
 Tutor ──firma autorización/revocación──┐
                                        │
@@ -60,6 +99,8 @@ Backend ──firma atestación de hora─────────────�
 El backend conserva y distribuye mensajes firmados, pero no reemplaza la
 decisión local. El módulo `core` es la referencia que deben portar iOS y
 Android y sus vectores de conformidad son la fuente común de pruebas.
+
+> **Regla de oro:** el backend transporta; el dispositivo verifica y decide.
 
 ## Inicio rápido
 
