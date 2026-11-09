@@ -2,13 +2,15 @@
 // Las claves privadas existen solo en memoria durante las pruebas; los vectores guardan solo claves públicas.
 
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, type KeyObject } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, type KeyObject } from 'node:crypto';
 import { b64uEncode } from '../src/base64url.ts';
 import { canonicalize, type Json } from '../src/canonical-json.ts';
+import { stateDigest, stateDigestHash } from '../src/digest.ts';
 import { beginTimeSync, createDeviceState, decide, ingest, observe, plan } from '../src/engine.ts';
 import { jwkThumbprint } from '../src/jwk.ts';
 import { signJws } from '../src/jws.ts';
 import type {
+  ActiveLock,
   Decision,
   DeviceState,
   EcPublicJwk,
@@ -46,6 +48,12 @@ export function signAs(key: TestKey, typ: MessageType, payload: Json): string {
 }
 
 /** Arma un JWS con cabecera y carga arbitrarias (para probar rechazos). */
+/** Cabecera y firma de `a` con la carga de `b`: firma válida de otro mensaje del mismo firmante. */
+export function splice(a: string, b: string): string {
+  const [h, , s] = a.split('.') as [string, string, string];
+  return `${h}.${b.split('.')[1]}.${s}`;
+}
+
 export function rawJws(header: string, payload: string, signature: Uint8Array = new Uint8Array(64)): string {
   const enc = (s: string) => b64uEncode(new TextEncoder().encode(s));
   return `${enc(header)}.${enc(payload)}.${b64uEncode(signature)}`;
@@ -181,12 +189,13 @@ export class World {
       students?: readonly string[];
       signer?: TestKey;
       iat?: number;
+      schoolId?: string;
     } = {},
   ): string {
     const teachers = o.teachers ?? [{ tid: IDS.teacherId, key: this.teacher }];
     return signAs(o.signer ?? this.school, 'af-classroom+jws', {
       v: 1,
-      schoolId: IDS.schoolId,
+      schoolId: o.schoolId ?? IDS.schoolId,
       classroomId: o.classroomId ?? IDS.classroomId,
       version: o.version ?? 1,
       iat: o.iat ?? mon(7),
@@ -223,12 +232,12 @@ export class World {
     return signAs(key, 'af-grant+jws', payload);
   }
 
-  revoke(key: TestKey, o: { gid?: string; seq?: number; iat?: number } = {}): string {
+  revoke(key: TestKey, o: { gid?: string; seq?: number; iat?: number; studentId?: string } = {}): string {
     return signAs(key, 'af-revoke+jws', {
       v: 1,
       gid: o.gid ?? IDS.guardianA,
       schoolId: IDS.schoolId,
-      studentId: IDS.studentId,
+      studentId: o.studentId ?? IDS.studentId,
       seq: o.seq ?? 1,
       iat: o.iat ?? mon(7),
     });
@@ -242,11 +251,12 @@ export class World {
     key?: TestKey;
     tid?: string;
     classroomId?: string;
+    schoolId?: string;
   }): string {
     const payload: { [k: string]: Json } = {
       v: 1,
       cmdId: `cmd-${o.sessionId}-lock-${o.iat}`,
-      schoolId: IDS.schoolId,
+      schoolId: o.schoolId ?? IDS.schoolId,
       classroomId: o.classroomId ?? IDS.classroomId,
       tid: o.tid ?? IDS.teacherId,
       action: 'lock',
@@ -280,6 +290,7 @@ export class World {
 
 export type IngestExpect = { readonly ok: true; readonly effect: string } | { readonly ok: false; readonly error: string };
 
+/** Subconjunto de la decisión que un escenario afirma a mano (oráculo independiente). */
 export interface DecisionExpect {
   readonly locked?: boolean;
   readonly reason?: string;
@@ -288,14 +299,41 @@ export interface DecisionExpect {
   readonly quality?: string;
   readonly wallTrusted?: boolean;
   readonly wallTampered?: boolean;
+  readonly now?: number | null;
+  readonly lo?: number | null;
+  readonly hi?: number | null;
+  readonly locks?: readonly ActiveLock[];
+}
+
+/** Decisión completa, tal como la guardan los vectores (los puertos deben coincidir en todo). */
+export interface FullDecision {
+  readonly locked: boolean;
+  readonly reason: string;
+  readonly lockedUntil: number | null;
+  readonly nextChangeAt: number | null;
+  readonly locks: readonly ActiveLock[];
+  readonly clock: {
+    readonly now: number | null;
+    readonly lo: number | null;
+    readonly hi: number | null;
+    readonly quality: string;
+    readonly wallTrusted: boolean;
+    readonly wallTampered: boolean;
+  };
 }
 
 export type VectorStep =
-  | { readonly op: 'observe'; readonly env: Env }
-  | { readonly op: 'beginTimeSync'; readonly env: Env; readonly nonce: string }
-  | { readonly op: 'ingest'; readonly env: Env; readonly token: string; readonly expect: IngestExpect }
-  | { readonly op: 'decide'; readonly env: Env; readonly expect: DecisionExpect }
-  | { readonly op: 'plan'; readonly env: Env; readonly horizonMs: number; readonly expect: readonly PlannedLock[] };
+  | { readonly op: 'observe'; readonly env: Env; readonly digest: string }
+  | { readonly op: 'beginTimeSync'; readonly env: Env; readonly nonce: string; readonly digest: string }
+  | { readonly op: 'ingest'; readonly env: Env; readonly token: string; readonly expect: IngestExpect; readonly digest: string }
+  | { readonly op: 'decide'; readonly env: Env; readonly expect: FullDecision; readonly digest: string }
+  | {
+      readonly op: 'plan';
+      readonly env: Env;
+      readonly horizonMs: number;
+      readonly expect: readonly PlannedLock[];
+      readonly digest: string;
+    };
 
 export interface Vector {
   readonly name: string;
@@ -305,7 +343,25 @@ export interface Vector {
   readonly steps: readonly VectorStep[];
 }
 
-export function flattenDecision(d: Decision): Required<DecisionExpect> {
+export function fullDecision(d: Decision): FullDecision {
+  return {
+    locked: d.locked,
+    reason: d.reason,
+    lockedUntil: d.lockedUntil,
+    nextChangeAt: d.nextChangeAt,
+    locks: d.locks.map((l) => ({ classroomId: l.classroomId, sessionId: l.sessionId, until: l.until })),
+    clock: {
+      now: d.clock.now,
+      lo: d.clock.lo,
+      hi: d.clock.hi,
+      quality: d.clock.quality,
+      wallTrusted: d.clock.wallTrusted,
+      wallTampered: d.clock.wallTampered,
+    },
+  };
+}
+
+function flatten(d: FullDecision): Required<DecisionExpect> {
   return {
     locked: d.locked,
     reason: d.reason,
@@ -314,6 +370,10 @@ export function flattenDecision(d: Decision): Required<DecisionExpect> {
     quality: d.clock.quality,
     wallTrusted: d.clock.wallTrusted,
     wallTampered: d.clock.wallTampered,
+    now: d.clock.now,
+    lo: d.clock.lo,
+    hi: d.clock.hi,
+    locks: d.locks,
   };
 }
 
@@ -327,7 +387,10 @@ function pick(full: Required<DecisionExpect>, expect: DecisionExpect): DecisionE
   return out as DecisionExpect;
 }
 
-let nonceCounter = 0;
+/** Nonce de un solo uso, 128 bits de un generador criptográfico (lo que exige el protocolo). */
+export function freshNonce(): string {
+  return randomBytes(16).toString('base64url');
+}
 
 export class Scenario {
   readonly name: string;
@@ -351,29 +414,36 @@ export class Scenario {
     return `[${this.name}] paso ${this.steps.length + 1}`;
   }
 
-  observe(): this {
-    const env = this.dev.env();
+  private digest(): string {
+    return stateDigestHash(this.state);
+  }
+
+  /** Registra el paso del tiempo. `env` permite simular lecturas viejas o identificadores de arranque raros. */
+  observe(env: Env = this.dev.env()): this {
     this.state = observe(this.state, env);
-    this.steps.push({ op: 'observe', env });
+    this.steps.push({ op: 'observe', env, digest: this.digest() });
     return this;
   }
 
-  ingest(token: string, expect: IngestExpect): this {
-    const env = this.dev.env();
+  ingest(token: string, expect: IngestExpect, env: Env = this.dev.env()): this {
     const out = ingest(this.state, env, token);
     this.state = out.state;
     assert.deepEqual(ingestSummary(out.result), expect, `${this.where()} ${JSON.stringify(out.result)}`);
-    this.steps.push({ op: 'ingest', env, token, expect });
+    this.steps.push({ op: 'ingest', env, token, expect, digest: this.digest() });
     return this;
+  }
+
+  /** Inicia una sincronización y devuelve el nonce. */
+  beginSync(nonce: string = freshNonce()): string {
+    const env = this.dev.env();
+    this.state = beginTimeSync(this.state, env, nonce);
+    this.steps.push({ op: 'beginTimeSync', env, nonce, digest: this.digest() });
+    return nonce;
   }
 
   /** Sincronización precisa: solicitud con nonce, el servidor firma a mitad de camino, respuesta tras `rttMs`. */
   sync(rttMs = 100): this {
-    nonceCounter += 1;
-    const nonce = `sync-nonce-${String(nonceCounter).padStart(6, '0')}`;
-    const env = this.dev.env();
-    this.state = beginTimeSync(this.state, env, nonce);
-    this.steps.push({ op: 'beginTimeSync', env, nonce });
+    const nonce = this.beginSync();
     const half = Math.floor(rttMs / 2);
     this.dev.advance(half);
     const token = this.world.timeAttestation(this.dev.trueTime, nonce);
@@ -381,11 +451,10 @@ export class Scenario {
     return this.ingest(token, { ok: true, effect: 'time-anchored' });
   }
 
-  decide(expect: DecisionExpect): this {
-    const env = this.dev.env();
-    const actual = flattenDecision(decide(this.state, env));
-    assert.deepEqual(pick(actual, expect), expect, `${this.where()} ${JSON.stringify(actual)}`);
-    this.steps.push({ op: 'decide', env, expect });
+  decide(expect: DecisionExpect, env: Env = this.dev.env()): this {
+    const actual = fullDecision(decide(this.state, env));
+    assert.deepEqual(pick(flatten(actual), expect), expect, `${this.where()} ${JSON.stringify(actual)}`);
+    this.steps.push({ op: 'decide', env, expect: actual, digest: this.digest() });
     return this;
   }
 
@@ -393,13 +462,19 @@ export class Scenario {
     const env = this.dev.env();
     const actual = plan(this.state, env, horizonMs);
     assert.deepEqual(actual, expect, this.where());
-    this.steps.push({ op: 'plan', env, horizonMs, expect });
+    this.steps.push({ op: 'plan', env, horizonMs, expect: actual, digest: this.digest() });
     return this;
   }
 
-  /** Atajo para avanzar la hora real del simulador dentro de una cadena. */
+  /** Avanza la hora real del simulador dentro de una cadena. */
   at(t: number): this {
     this.dev.advanceTo(t);
+    return this;
+  }
+
+  /** Ejecuta código arbitrario sobre el simulador sin cortar la cadena. */
+  tap(fn: (sc: this) => void): this {
+    fn(this);
     return this;
   }
 
@@ -418,6 +493,8 @@ export function replayVector(vector: Vector): string[] {
   let state = createDeviceState(vector.enrollment, vector.policy);
   vector.steps.forEach((step, i) => {
     const where = `${vector.name} paso ${i + 1} (${step.op})`;
+    let got: unknown = undefined;
+    let expected: unknown = undefined;
     switch (step.op) {
       case 'observe':
         state = observe(state, step.env);
@@ -428,26 +505,25 @@ export function replayVector(vector: Vector): string[] {
       case 'ingest': {
         const out = ingest(state, step.env, step.token);
         state = out.state;
-        const got = ingestSummary(out.result);
-        if (!sameJson(got, step.expect)) {
-          failures.push(`${where}: esperado ${JSON.stringify(step.expect)}, obtenido ${JSON.stringify(got)}`);
-        }
+        got = ingestSummary(out.result);
+        expected = step.expect;
         break;
       }
-      case 'decide': {
-        const got = pick(flattenDecision(decide(state, step.env)), step.expect);
-        if (!sameJson(got, step.expect)) {
-          failures.push(`${where}: esperado ${JSON.stringify(step.expect)}, obtenido ${JSON.stringify(got)}`);
-        }
+      case 'decide':
+        got = fullDecision(decide(state, step.env));
+        expected = step.expect;
         break;
-      }
-      case 'plan': {
-        const got = plan(state, step.env, step.horizonMs);
-        if (!sameJson(got, step.expect)) {
-          failures.push(`${where}: esperado ${JSON.stringify(step.expect)}, obtenido ${JSON.stringify(got)}`);
-        }
+      case 'plan':
+        got = plan(state, step.env, step.horizonMs);
+        expected = step.expect;
         break;
-      }
+    }
+    if (expected !== undefined && !sameJson(got, expected)) {
+      failures.push(`${where}: esperado ${JSON.stringify(expected)}, obtenido ${JSON.stringify(got)}`);
+    }
+    const digest = stateDigestHash(state);
+    if (digest !== step.digest) {
+      failures.push(`${where}: el resumen del estado difiere (${digest} ≠ ${step.digest}): ${canonicalize(stateDigest(state))}`);
     }
   });
   return failures;

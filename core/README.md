@@ -18,6 +18,11 @@ const d = decide(state, env);                    // { locked, reason, lockedUnti
 
 `env` lo arma la plataforma con `{ monoMs, bootId, wallMs, autoTime }` (ver §6.1 del protocolo). Todas las funciones son puras: reciben el estado y devuelven uno nuevo, que la plataforma persiste.
 
+La plataforma debe:
+
+- generar el nonce con un generador criptográfico (≥ 128 bits);
+- serializar las llamadas: leer el estado y el `env`, llamar y persistir sin intercalar otra (§11 del protocolo).
+
 ## Comandos
 
 ```bash
@@ -32,8 +37,13 @@ npm run check
 npm run vectors
 ```
 
-- `check`: verifica tipos (TypeScript 7) y corre todas las pruebas con `node --test`. Requiere Node ≥ 22.18.
+```bash
+npm run mutants
+```
+
+- `check`: verifica tipos (TypeScript 7), corre todas las pruebas con `node --test` y la prueba de mutantes. Requiere Node ≥ 22.18.
 - `vectors`: regenera `vectors/conformance.json` a partir de los escenarios.
+- `mutants`: aplica 74 errores plausibles de un porte y verifica que los vectores, por sí solos, detecten cada uno.
 
 ## Estructura
 
@@ -43,6 +53,8 @@ npm run vectors
 | `src/schema.ts` | Validación estructural de los 6 tipos de mensaje |
 | `src/clock.ts` | Reloj confiable: cotas `[lo, hi]`, monotónico, reinicios y detección de manipulación |
 | `src/authorization.ts` | Llave 1: tutores, oposición, políticas `any`/`all`, suspensión y rotación |
-| `src/engine.ts` | `observe`, `beginTimeSync`, `ingest`, `decide`, `plan` |
-| `test/scenarios.ts` | 31 escenarios de punta a punta, que también se graban como vectores |
-| `test/properties.test.ts` | 400 mañanas con acciones adversarias al azar, que verifican el kill-switch y la anti-evasión |
+| `src/engine.ts` | `observe`, `beginTimeSync`, `ingest`, `decide`, `plan`; sesiones y registro de finalizadas |
+| `src/digest.ts` | Resumen normativo del estado: los vectores guardan su SHA-256 en cada paso |
+| `test/scenarios.ts` | 56 escenarios de punta a punta (789 pasos), que también se graban como vectores |
+| `test/properties.test.ts` | 1000 mañanas con acciones adversarias al azar, que verifican `lo ≤ hora real ≤ hi`, el kill-switch y la anti-evasión |
+| `scripts/mutants.ts` | Prueba de mutantes de los vectores de conformidad |

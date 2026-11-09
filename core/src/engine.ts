@@ -1,18 +1,19 @@
 // Motor de decisión del dispositivo del alumno. Funciones puras: reciben el estado persistido y las
 // lecturas de la plataforma (Env) y devuelven un estado nuevo; nunca leen la hora ni la red por su cuenta.
 //
-//   observe(estado, env)              → registra el paso del tiempo, reinicios y saltos de reloj
+//   observe(estado, env)              → registra el paso del tiempo, reinicios y saltos de reloj; mantenimiento
 //   beginTimeSync(estado, env, nonce) → prepara una sincronización precisa de hora
-//   ingest(estado, env, token)        → incorpora un mensaje firmado
+//   ingest(estado, env, token)        → incorpora un mensaje firmado (nunca lanza por el contenido del token)
 //   decide(estado, env)               → ¿bloquear ahora? ¿hasta cuándo?
 //   plan(estado, env, horizonte)      → bloqueos previstos (para armar horarios de iOS / alarmas Android)
 //
 // Un bloqueo exige las dos llaves: una sesión de bloqueo firmada por un docente del aula (llave 2) y
 // una ventana autorizada por los tutores (llave 1) que contenga la hora confiable actual.
+// La plataforma DEBE serializar las llamadas: leer estado y Env, llamar y persistir sin intercalar otra.
 
-import { authorizedIntervals } from './authorization.ts';
+import { authorizedIntervals, type AuthorizationResult } from './authorization.ts';
 import { advanceClock, applyTimeAttestation, beginSync, EMPTY_CLOCK, readClock, validateEnv } from './clock.ts';
-import { clip, containing } from './intervals.ts';
+import { clip, containing, normalize } from './intervals.ts';
 import { jwkThumbprint, parsePublicJwk, publicKeyObject } from './jwk.ts';
 import { parseJws, verifySignature, type ParsedJws } from './jws.ts';
 import { resolvePolicy } from './policy.ts';
@@ -34,11 +35,12 @@ import type {
   EcPublicJwk,
   EndedSession,
   Enrollment,
-  GrantPayload,
   Env,
+  GrantPayload,
   IngestEffect,
   IngestError,
   IngestResult,
+  Interval,
   MessageType,
   PlannedLock,
   Policy,
@@ -51,7 +53,18 @@ export interface IngestOutcome {
   readonly result: IngestResult;
 }
 
+/** Salto máximo de seq por declaración: impide agotar el contador con un valor enorme. */
+export const MAX_SEQ_STEP = 2 ** 20;
+
 // ---------- utilidades ----------
+
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export function sessionKey(classroomId: string, sessionId: string): string {
+  return `${classroomId}/${sessionId}`;
+}
 
 function getOwn<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
   return Object.hasOwn(record, key) ? record[key] : undefined;
@@ -65,6 +78,13 @@ function withoutEntries<T>(record: Readonly<Record<string, T>>, keys: readonly s
   const out: Record<string, T> = {};
   for (const [key, value] of Object.entries(record)) if (!keys.includes(key)) out[key] = value;
   return out;
+}
+
+/** Sesiones en orden determinista (clave por unidades UTF-16; los IDs son ASCII). */
+function sortedSessions(state: DeviceState): StoredSession[] {
+  return Object.keys(state.sessions)
+    .sort(compareCodeUnits)
+    .map((k) => state.sessions[k] as StoredSession);
 }
 
 function assertEnv(env: Env): void {
@@ -85,30 +105,72 @@ function verifiedBy(jws: ParsedJws, jwk: EcPublicJwk): boolean {
   return key !== null && verifySignature(jws, key);
 }
 
-function endSessions(state: DeviceState, ids: readonly string[]): DeviceState {
-  if (ids.length === 0) return state;
-  const ended: EndedSession[] = [...state.ended];
-  for (const id of ids) {
-    const session = getOwn(state.sessions, id);
-    if (session !== undefined) ended.push({ sessionId: id, classroomId: session.classroomId, keepUntil: session.exp });
-  }
-  return { ...state, sessions: withoutEntries(state.sessions, ids), ended };
+/**
+ * Hasta cuándo recordar una sesión terminada: cualquier orden de bloqueo de esa sesión emitida antes
+ * de ahora vence, como mucho, en ahora + maxClockSkewMs + maxPlanAheadMs + maxSessionMs.
+ */
+function keepUntilFrom(now: number | null, policy: Policy, atLeast = 0): number | null {
+  if (now === null) return null;
+  return Math.max(atLeast, now + policy.maxClockSkewMs + policy.maxPlanAheadMs + policy.maxSessionMs);
 }
 
-/** Vence sesiones terminadas por hora y poda el registro de sesiones finalizadas. */
+function hasTombstone(state: DeviceState, classroomId: string, sessionId: string): boolean {
+  return state.ended.some((e) => e.classroomId === classroomId && e.sessionId === sessionId);
+}
+
+/** Termina sesiones (por clave), en orden determinista, dejando su registro de finalizadas. */
+function endSessions(state: DeviceState, keys: readonly string[], now: number | null): DeviceState {
+  if (keys.length === 0) return state;
+  const ended: EndedSession[] = [...state.ended];
+  for (const key of [...keys].sort(compareCodeUnits)) {
+    const s = getOwn(state.sessions, key);
+    if (s === undefined) continue;
+    ended.push({
+      sessionId: s.sessionId,
+      classroomId: s.classroomId,
+      kind: 'ended',
+      keepUntil: keepUntilFrom(now, state.policy, s.exp),
+    });
+  }
+  return trimEnded({ ...state, sessions: withoutEntries(state.sessions, keys), ended });
+}
+
+/**
+ * Si el registro supera maxEndedSessions se descartan primero los desbloqueos anticipados
+ * ('precancel', del más viejo al más nuevo) y luego las finalizadas con keepUntil más temprano
+ * (null cuenta como el más tardío); en empate, la más vieja.
+ */
+function trimEnded(state: DeviceState): DeviceState {
+  const max = state.policy.maxEndedSessions;
+  const n = state.ended.length;
+  if (n <= max) return state;
+  const order = state.ended
+    .map((e, index) => ({ e, index }))
+    .sort((a, b) => {
+      const ka = a.e.kind === 'precancel' ? 0 : 1;
+      const kb = b.e.kind === 'precancel' ? 0 : 1;
+      if (ka !== kb) return ka - kb;
+      const ua = a.e.keepUntil ?? Number.MAX_SAFE_INTEGER;
+      const ub = b.e.keepUntil ?? Number.MAX_SAFE_INTEGER;
+      return ua - ub || a.index - b.index;
+    });
+  const drop = new Set(order.slice(0, n - max).map((x) => x.index));
+  return { ...state, ended: state.ended.filter((_, i) => !drop.has(i)) };
+}
+
+/** Mantenimiento: vence sesiones, fija keepUntil pendientes y poda el registro. Lo hacen observe e ingest. */
 function housekeep(state: DeviceState, env: Env): DeviceState {
   const { now } = readClock(state.clock, env, state.policy);
-  let next = state;
-  if (now !== null) {
-    const expired = Object.values(state.sessions)
-      .filter((s) => now >= s.exp)
-      .map((s) => s.sessionId);
-    next = endSessions(next, expired);
-    next = { ...next, ended: next.ended.filter((e) => e.keepUntil === null || now < e.keepUntil) };
-  }
-  const max = next.policy.maxEndedSessions;
-  if (next.ended.length > max) next = { ...next, ended: next.ended.slice(next.ended.length - max) };
-  return next;
+  if (now === null) return trimEnded(state);
+  const expired = sortedSessions(state)
+    .filter((s) => now >= s.exp)
+    .map((s) => sessionKey(s.classroomId, s.sessionId));
+  let next = endSessions(state, expired, now);
+  const ended = next.ended
+    .map((e) => (e.keepUntil === null ? { ...e, keepUntil: keepUntilFrom(now, next.policy) } : e))
+    .filter((e) => e.keepUntil === null || now < e.keepUntil);
+  next = { ...next, ended };
+  return trimEnded(next);
 }
 
 // ---------- API pública ----------
@@ -144,14 +206,15 @@ export function createDeviceState(enrollment: Enrollment, policyOverrides: Parti
   };
 }
 
-/** Registrar el paso del tiempo. La plataforma lo llama al arrancar, al encender la pantalla,
- *  ante cambios de hora o zona horaria y periódicamente, y persiste el resultado. */
+/** Registrar el paso del tiempo y hacer mantenimiento. La plataforma lo llama al arrancar, al encender
+ *  la pantalla, ante cambios de hora o zona horaria, al apagarse y periódicamente, y persiste el resultado. */
 export function observe(state: DeviceState, env: Env): DeviceState {
   assertEnv(env);
   return housekeep({ ...state, clock: advanceClock(state.clock, env, state.policy) }, env);
 }
 
-/** Inicia una sincronización precisa: el nonce viaja al servidor y vuelve dentro de la atestación. */
+/** Inicia una sincronización precisa. El nonce DEBE salir de un generador criptográfico (≥ 128 bits)
+ *  y usarse una sola vez; vuelve dentro de la hora firmada. */
 export function beginTimeSync(state: DeviceState, env: Env, nonce: string): DeviceState {
   if (typeof nonce !== 'string' || !NONCE_RE.test(nonce)) throw new TypeError('nonce inválido');
   const observed = observe(state, env);
@@ -160,29 +223,35 @@ export function beginTimeSync(state: DeviceState, env: Env, nonce: string): Devi
 
 export function ingest(state: DeviceState, env: Env, token: unknown): IngestOutcome {
   const observed = observe(state, env);
-  const parsed = parseJws(token, observed.policy.maxTokenLength);
-  if (!parsed.ok) return reject(observed, null, parsed.error, parsed.detail);
-  const jws = parsed.value;
-  let outcome: IngestOutcome;
-  switch (jws.typ) {
-    case 'af-guardians+jws':
-      outcome = ingestGuardianRoster(observed, jws);
-      break;
-    case 'af-classroom+jws':
-      outcome = ingestClassroom(observed, jws);
-      break;
-    case 'af-grant+jws':
-    case 'af-revoke+jws':
-      outcome = ingestStatement(observed, jws);
-      break;
-    case 'af-cmd+jws':
-      outcome = ingestCommand(observed, env, jws);
-      break;
-    case 'af-time+jws':
-      outcome = ingestTime(observed, env, jws);
-      break;
+  try {
+    const parsed = parseJws(token, observed.policy.maxTokenLength);
+    if (!parsed.ok) return reject(observed, null, parsed.error, parsed.detail);
+    const jws = parsed.value;
+    let outcome: IngestOutcome;
+    switch (jws.typ) {
+      case 'af-guardians+jws':
+        outcome = ingestGuardianRoster(observed, jws);
+        break;
+      case 'af-classroom+jws':
+        outcome = ingestClassroom(observed, env, jws);
+        break;
+      case 'af-grant+jws':
+      case 'af-revoke+jws':
+        outcome = ingestStatement(observed, jws);
+        break;
+      case 'af-cmd+jws':
+        outcome = ingestCommand(observed, env, jws);
+        break;
+      case 'af-time+jws':
+        outcome = ingestTime(observed, env, jws);
+        break;
+    }
+    return outcome.result.ok ? { ...outcome, state: housekeep(outcome.state, env) } : outcome;
+  } catch (error) {
+    // Defensa en profundidad: un token jamás debe tumbar al llamador.
+    const message = error instanceof Error ? error.message : 'desconocido';
+    return reject(observed, null, 'MALFORMED', `error interno: ${message}`);
   }
-  return outcome.result.ok ? { ...outcome, state: housekeep(outcome.state, env) } : outcome;
 }
 
 // ---------- mensajes de la escuela ----------
@@ -203,22 +272,28 @@ function ingestGuardianRoster(state: DeviceState, jws: ParsedJws): IngestOutcome
     return reject(state, type, 'ROLLBACK', `versión ${roster.version} < ${current.version}`);
   }
   if (current !== null && roster.version === current.version) return accept(state, type, 'no-op');
+
+  const guardians = roster.guardians.map((g) => ({ ...g, kid: jwkThumbprint(g.jwk) }));
+  const gids = guardians.map((g) => g.gid);
+  const kids = guardians.map((g) => g.kid);
+  // Se olvidan las declaraciones de tutores que ya no figuran ni por gid ni por clave (baja explícita).
+  const statements: Record<string, StoredStatement> = {};
+  for (const gid of Object.keys(state.statements).sort(compareCodeUnits)) {
+    const statement = state.statements[gid] as StoredStatement;
+    if (gids.includes(gid) || kids.includes(statement.kid)) statements[gid] = statement;
+  }
   return accept(
     {
       ...state,
-      guardianRoster: {
-        version: roster.version,
-        iat: roster.iat,
-        grantPolicy: roster.grantPolicy,
-        guardians: roster.guardians.map((g) => ({ ...g, kid: jwkThumbprint(g.jwk) })),
-      },
+      guardianRoster: { version: roster.version, iat: roster.iat, grantPolicy: roster.grantPolicy, guardians },
+      statements,
     },
     type,
     'roster-updated',
   );
 }
 
-function ingestClassroom(state: DeviceState, jws: ParsedJws): IngestOutcome {
+function ingestClassroom(state: DeviceState, env: Env, jws: ParsedJws): IngestOutcome {
   const type = jws.typ;
   const { enrollment } = state;
   if (jws.kid !== enrollment.schoolKid) return reject(state, type, 'UNKNOWN_SIGNER', 'el padrón del aula lo firma la escuela');
@@ -234,21 +309,26 @@ function ingestClassroom(state: DeviceState, jws: ParsedJws): IngestOutcome {
   if (current !== undefined && roster.version === current.version) return accept(state, type, 'no-op');
 
   const member = roster.students.includes(enrollment.studentId);
-  const teacherIds = roster.teachers.map((t) => t.tid);
+  // Un aula ajena que nunca fue del alumno no se guarda; una que dejó de serlo se guarda sin docentes
+  // (solo la versión, para impedir volver a un padrón viejo).
+  if (!member && current === undefined) return accept(state, type, 'no-op');
+  const teachers = member ? roster.teachers.map((t) => ({ ...t, kid: jwkThumbprint(t.jwk) })) : [];
+  const teacherIds = teachers.map((t) => t.tid);
   const next: DeviceState = {
     ...state,
     classrooms: withEntry(state.classrooms, roster.classroomId, {
       version: roster.version,
       iat: roster.iat,
       member,
-      teachers: roster.teachers.map((t) => ({ ...t, kid: jwkThumbprint(t.jwk) })),
+      teachers,
     }),
   };
-  // Si el alumno salió del aula o el docente que bloqueó ya no está, esas sesiones terminan.
-  const toEnd = Object.values(state.sessions)
+  // Si el alumno salió del aula o el docente que abrió la sesión ya no está, esas sesiones terminan.
+  const toEnd = sortedSessions(state)
     .filter((s) => s.classroomId === roster.classroomId && (!member || !teacherIds.includes(s.tid)))
-    .map((s) => s.sessionId);
-  return accept(endSessions(next, toEnd), type, 'classroom-updated');
+    .map((s) => sessionKey(s.classroomId, s.sessionId));
+  const { now } = readClock(state.clock, env, state.policy);
+  return accept(endSessions(next, toEnd, now), type, 'classroom-updated');
 }
 
 // ---------- declaraciones de los tutores ----------
@@ -296,11 +376,18 @@ function ingestStatement(state: DeviceState, jws: ParsedJws): IngestOutcome {
 
   const existing = getOwn(state.statements, guardian.gid);
   if (existing !== undefined) {
+    // Una revocación solo la levanta la misma clave que la firmó.
+    if (existing.kind === 'revoke' && existing.kid !== jws.kid) {
+      return reject(state, type, 'REVOCATION_HELD', 'hay una revocación firmada con otra clave de este tutor');
+    }
     if (statement.seq < existing.seq) return reject(state, type, 'STALE', `seq ${statement.seq} < ${existing.seq}`);
     if (statement.seq === existing.seq) {
       // Empate: la revocación prevalece; cualquier otro empate se ignora.
       if (!(statement.kind === 'revoke' && existing.kind === 'grant')) return accept(state, type, 'no-op');
     }
+  }
+  if (statement.seq > (existing?.seq ?? 0) + MAX_SEQ_STEP) {
+    return reject(state, type, 'POLICY_LIMIT', 'salto de seq demasiado grande');
   }
   return accept({ ...state, statements: withEntry(state.statements, guardian.gid, statement) }, type, 'statement-recorded');
 }
@@ -309,10 +396,12 @@ function ingestStatement(state: DeviceState, jws: ParsedJws): IngestOutcome {
 
 function ingestCommand(state: DeviceState, env: Env, jws: ParsedJws): IngestOutcome {
   const type = jws.typ;
-  const classrooms = Object.values(state.classrooms);
-  if (classrooms.length === 0) return reject(state, type, 'NO_CLASSROOM_ROSTER', 'todavía no hay padrón de aula');
-  const signer = classrooms.flatMap((c) => c.teachers).find((t) => t.kid === jws.kid);
-  if (signer === undefined) return reject(state, type, 'UNKNOWN_SIGNER', 'la clave no es de un docente conocido');
+  const classroomIds = Object.keys(state.classrooms).sort(compareCodeUnits);
+  if (classroomIds.length === 0) return reject(state, type, 'NO_CLASSROOM_ROSTER', 'todavía no hay padrón de aula');
+  const signer = classroomIds
+    .flatMap((id) => (state.classrooms[id] as (typeof state.classrooms)[string]).teachers)
+    .find((t) => t.kid === jws.kid);
+  if (signer === undefined) return reject(state, type, 'UNKNOWN_SIGNER', 'la clave no es de un docente de un aula del alumno');
   if (!verifiedBy(jws, signer.jwk)) return reject(state, type, 'BAD_SIGNATURE', 'firma inválida');
   const parsed = parseCommand(jws.payload);
   if (!parsed.ok) return reject(state, type, 'SCHEMA', parsed.detail);
@@ -325,36 +414,40 @@ function ingestCommand(state: DeviceState, env: Env, jws: ParsedJws): IngestOutc
     return reject(state, type, 'UNKNOWN_SIGNER', 'el docente no pertenece a esta aula');
   }
   if (cmd.schoolId !== state.enrollment.schoolId) return reject(state, type, 'WRONG_SCOPE', 'la orden es de otra escuela');
+  if (!classroom.member) return reject(state, type, 'NOT_ENROLLED_IN_CLASSROOM', 'el alumno no está en esta aula');
 
   const { policy } = state;
-  const { now } = readClock(state.clock, env, policy);
-  const active = getOwn(state.sessions, cmd.sessionId);
-  const alreadyEnded = state.ended.some((e) => e.sessionId === cmd.sessionId);
+  const reading = readClock(state.clock, env, policy);
+  const now = reading.now;
+  const key = sessionKey(cmd.classroomId, cmd.sessionId);
+  const active = getOwn(state.sessions, key);
+  const ended = hasTombstone(state, cmd.classroomId, cmd.sessionId);
 
   if (cmd.action === 'unlock') {
-    if (active !== undefined) {
-      if (active.classroomId !== cmd.classroomId) return reject(state, type, 'WRONG_SCOPE', 'la sesión es de otra aula');
-      return accept(endSessions(state, [cmd.sessionId]), type, 'session-ended');
-    }
-    if (alreadyEnded) return accept(state, type, 'no-op');
+    if (active !== undefined) return accept(endSessions(state, [key], now), type, 'session-ended');
+    if (ended) return accept(state, type, 'no-op');
     // Desbloqueo que llega antes que su bloqueo: se recuerda para que ese bloqueo no se aplique después.
-    const keepUntil = now === null ? null : now + policy.maxClockSkewMs + policy.maxPlanAheadMs + policy.maxSessionMs;
-    return accept(
-      { ...state, ended: [...state.ended, { sessionId: cmd.sessionId, classroomId: cmd.classroomId, keepUntil }] },
-      type,
-      'no-op',
-    );
+    const tombstone: EndedSession = {
+      sessionId: cmd.sessionId,
+      classroomId: cmd.classroomId,
+      kind: 'precancel',
+      keepUntil: keepUntilFrom(now, policy),
+    };
+    return accept(trimEnded({ ...state, ended: [...state.ended, tombstone] }), type, 'no-op');
   }
 
-  if (!classroom.member) return reject(state, type, 'NOT_ENROLLED_IN_CLASSROOM', 'el alumno no está en esta aula');
-  if (alreadyEnded) return reject(state, type, 'SESSION_ENDED', 'esa sesión ya terminó');
+  if (ended) return reject(state, type, 'SESSION_ENDED', 'esa sesión ya terminó');
   if (now === null) return reject(state, type, 'NO_TRUSTED_TIME', 'sin hora confiable no se aceptan bloqueos');
   const start = cmd.nbf ?? cmd.iat;
   if (cmd.exp - start > policy.maxSessionMs) return reject(state, type, 'POLICY_LIMIT', 'sesión más larga que la permitida');
   if (cmd.nbf !== undefined && cmd.nbf - cmd.iat > policy.maxPlanAheadMs) {
     return reject(state, type, 'POLICY_LIMIT', 'planificada con demasiada anticipación');
   }
-  if (cmd.iat > now + policy.maxClockSkewMs) return reject(state, type, 'POLICY_LIMIT', 'iat en el futuro');
+  // El iat se compara con una cota SUPERIOR de la hora real; con solo la inferior no se puede saber si es futuro.
+  const upper = reading.hi ?? (reading.wallTrusted ? now : null);
+  if (upper !== null && cmd.iat > upper + policy.maxClockSkewMs) {
+    return reject(state, type, 'POLICY_LIMIT', 'iat en el futuro');
+  }
   if (cmd.exp <= now) return reject(state, type, 'EXPIRED', 'la orden ya venció');
 
   const session: StoredSession = {
@@ -367,14 +460,14 @@ function ingestCommand(state: DeviceState, env: Env, jws: ParsedJws): IngestOutc
     exp: cmd.exp,
   };
   if (active !== undefined) {
-    if (active.classroomId !== cmd.classroomId) return reject(state, type, 'WRONG_SCOPE', 'la sesión es de otra aula');
+    if (active.tid !== cmd.tid) return reject(state, type, 'WRONG_SCOPE', 'la sesión la abrió otro docente');
     if (cmd.iat <= active.iat) return accept(state, type, 'no-op');
-    return accept({ ...state, sessions: withEntry(state.sessions, cmd.sessionId, session) }, type, 'session-updated');
+    return accept({ ...state, sessions: withEntry(state.sessions, key, session) }, type, 'session-updated');
   }
   if (Object.keys(state.sessions).length >= policy.maxActiveSessions) {
-    return reject(state, type, 'POLICY_LIMIT', 'demasiadas sesiones activas');
+    return reject(state, type, 'POLICY_LIMIT', 'demasiadas sesiones guardadas');
   }
-  return accept({ ...state, sessions: withEntry(state.sessions, cmd.sessionId, session) }, type, 'session-started');
+  return accept({ ...state, sessions: withEntry(state.sessions, key, session) }, type, 'session-started');
 }
 
 // ---------- hora ----------
@@ -404,9 +497,22 @@ const REASON_PRIORITY: readonly DecisionReason[] = [
   'SESSION_EXPIRED',
 ];
 
-function firstAuthorizedAt(intervals: readonly (readonly [number, number])[], from: number, to: number): number | null {
-  const first = clip(intervals, from, to)[0];
-  return first === undefined ? null : first[0];
+/** Autorización por aula, calculada una sola vez por llamada. */
+function authCache(state: DeviceState): (classroomId: string) => AuthorizationResult {
+  const cache = new Map<string, AuthorizationResult>();
+  return (classroomId) => {
+    let result = cache.get(classroomId);
+    if (result === undefined) {
+      result = authorizedIntervals(state, classroomId);
+      cache.set(classroomId, result);
+    }
+    return result;
+  };
+}
+
+/** Tramos [inicio, fin) en que una sesión bloquearía, desde `from`. */
+function sessionSegments(session: StoredSession, intervals: readonly Interval[], from: number): Interval[] {
+  return clip(intervals, Math.max(from, session.nbf ?? session.iat), session.exp);
 }
 
 export function decide(state: DeviceState, env: Env): Decision {
@@ -417,73 +523,75 @@ export function decide(state: DeviceState, env: Env): Decision {
     return { locked: false, reason: 'NO_TRUSTED_TIME', lockedUntil: null, locks: [], nextChangeAt: null, clock: reading };
   }
   const now = reading.now;
-  const current: DeviceState = { ...state, clock };
+  const auth = authCache({ ...state, clock });
   const locks: ActiveLock[] = [];
   const reasons = new Set<DecisionReason>();
-  const upcoming: number[] = [];
+  const segments: Interval[] = [];
 
-  for (const session of Object.values(state.sessions)) {
+  for (const session of sortedSessions(state)) {
     const classroom = getOwn(state.classrooms, session.classroomId);
     if (classroom === undefined || !classroom.member) continue;
     if (now >= session.exp) {
       reasons.add('SESSION_EXPIRED');
       continue;
     }
-    const auth = authorizedIntervals(current, session.classroomId);
-    if (!auth.ok) {
-      reasons.add(auth.reason);
+    const authorization = auth(session.classroomId);
+    if (!authorization.ok) {
+      reasons.add(authorization.reason);
       continue;
     }
-    if (session.nbf !== null && now < session.nbf) {
+    segments.push(...sessionSegments(session, authorization.intervals, now));
+    const start = session.nbf ?? session.iat;
+    if (now < start) {
       reasons.add('SESSION_PENDING');
-      const next = firstAuthorizedAt(auth.intervals, session.nbf, session.exp);
-      if (next !== null) upcoming.push(next);
       continue;
     }
-    const interval = containing(auth.intervals, now);
+    const interval = containing(authorization.intervals, now);
     if (interval === null) {
       reasons.add('OUTSIDE_AUTHORIZED_WINDOW');
-      const next = firstAuthorizedAt(auth.intervals, now, session.exp);
-      if (next !== null) upcoming.push(next);
       continue;
     }
-    const until = Math.min(session.exp, interval[1]);
-    locks.push({ classroomId: session.classroomId, sessionId: session.sessionId, until });
-    upcoming.push(until);
+    locks.push({ classroomId: session.classroomId, sessionId: session.sessionId, until: Math.min(session.exp, interval[1]) });
   }
 
-  locks.sort((a, b) => (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0));
+  // El bloqueo dura lo que dure el tramo continuo (posiblemente de varias sesiones) que contiene a "ahora".
+  const merged = normalize(segments);
+  const current = containing(merged, now);
   const locked = locks.length > 0;
-  const future = upcoming.filter((t) => t > now);
+  const lockedUntil = locked && current !== null ? current[1] : null;
+  const nextStart = merged.find(([s]) => s > now)?.[0] ?? null;
   return {
     locked,
     reason: locked ? 'LOCKED' : (REASON_PRIORITY.find((r) => reasons.has(r)) ?? 'NO_SESSION'),
-    lockedUntil: locked ? Math.max(...locks.map((l) => l.until)) : null,
+    lockedUntil,
     locks,
-    nextChangeAt: future.length > 0 ? Math.min(...future) : null,
+    nextChangeAt: locked ? lockedUntil : nextStart,
     clock: reading,
   };
 }
 
-/** Bloqueos previstos en [ahora, ahora + horizonte): sirve para armar horarios DeviceActivity en iOS. */
+/** Bloqueos previstos en [ahora, ahora + horizonte), por sesión: sirve para armar horarios DeviceActivity en iOS. */
 export function plan(state: DeviceState, env: Env, horizonMs: number): PlannedLock[] {
   assertEnv(env);
   if (!Number.isSafeInteger(horizonMs) || horizonMs <= 0) throw new TypeError('horizonte inválido');
   const clock = advanceClock(state.clock, env, state.policy);
   const { now } = readClock(clock, env, state.policy);
   if (now === null) return [];
-  const current: DeviceState = { ...state, clock };
+  const auth = authCache({ ...state, clock });
   const out: PlannedLock[] = [];
-  for (const session of Object.values(state.sessions)) {
+  for (const session of sortedSessions(state)) {
     const classroom = getOwn(state.classrooms, session.classroomId);
     if (classroom === undefined || !classroom.member) continue;
-    const auth = authorizedIntervals(current, session.classroomId);
-    if (!auth.ok) continue;
-    const from = Math.max(now, session.nbf ?? now);
-    const to = Math.min(session.exp, now + horizonMs);
-    for (const [start, end] of clip(auth.intervals, from, to)) {
+    const authorization = auth(session.classroomId);
+    if (!authorization.ok) continue;
+    for (const [start, end] of clip(sessionSegments(session, authorization.intervals, now), now, now + horizonMs)) {
       out.push({ classroomId: session.classroomId, sessionId: session.sessionId, start, end });
     }
   }
-  return out.sort((a, b) => a.start - b.start || (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0));
+  return out.sort(
+    (a, b) =>
+      a.start - b.start ||
+      compareCodeUnits(a.classroomId, b.classroomId) ||
+      compareCodeUnits(a.sessionId, b.sessionId),
+  );
 }

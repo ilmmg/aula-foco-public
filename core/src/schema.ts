@@ -1,6 +1,7 @@
 // Validación estructural de cada carga útil. Rechaza claves desconocidas, tipos incorrectos y
 // estructuras incoherentes (SCHEMA). Los topes configurables (POLICY_LIMIT) se validan en el motor.
 
+import { MAX_INSTANT_MS } from './clock.ts';
 import { parsePublicJwk } from './jwk.ts';
 import type {
   ClassroomRosterPayload,
@@ -17,7 +18,11 @@ import type {
 
 export type SchemaResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly detail: string };
 
-/** IDs opacos y seudónimos. Empiezan con alfanumérico: evita "__proto__" y similares. */
+/** Tope de version y seq: deja margen para sumar sin salir de 2⁵³ en ninguna plataforma. */
+export const MAX_COUNTER = 2 ** 48;
+
+/** IDs opacos y seudónimos. Empiezan con alfanumérico: evita "__proto__" y similares.
+ *  Las expresiones deben aplicarse a la cadena completa (Kotlin matches(), Swift wholeMatch). */
 export const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 export const NONCE_RE = /^[A-Za-z0-9_-]{16,128}$/;
 
@@ -63,12 +68,16 @@ function id(value: unknown, where: string): string {
 }
 
 function time(value: unknown, where: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) fail(`${where}: instante inválido`);
+  if (!Number.isSafeInteger(value) || (value as number) < 0 || (value as number) > MAX_INSTANT_MS) {
+    fail(`${where}: instante inválido`);
+  }
   return value as number;
 }
 
 function positiveInt(value: unknown, where: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 1) fail(`${where}: entero positivo inválido`);
+  if (!Number.isSafeInteger(value) || (value as number) < 1 || (value as number) > MAX_COUNTER) {
+    fail(`${where}: entero positivo inválido`);
+  }
   return value as number;
 }
 
@@ -155,7 +164,8 @@ function windows(value: unknown, validFrom: number, validUntil: number): Interva
     const start = time(item[0], `ventana[${i}].inicio`);
     const end = time(item[1], `ventana[${i}].fin`);
     if (start >= end) fail(`ventana[${i}]: inicio debe ser menor que fin`);
-    if (start < previousEnd) fail(`ventana[${i}]: ventanas desordenadas o superpuestas`);
+    // Separadas estrictamente: dos ventanas contiguas se unirían y superarían maxWindowMs.
+    if (start <= previousEnd) fail(`ventana[${i}]: ventanas desordenadas, superpuestas o contiguas`);
     if (start < validFrom || end > validUntil) fail(`ventana[${i}]: fuera de la vigencia`);
     previousEnd = end;
     return [start, end] as const;

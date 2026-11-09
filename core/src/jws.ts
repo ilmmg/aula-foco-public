@@ -29,8 +29,18 @@ function isRecord(value: unknown): value is { [key: string]: Json } {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const TOKEN_CHARS = /^[A-Za-z0-9_.-]*$/;
+
+/** Descripción segura para mensajes de error: nunca invoca toString de datos no confiables. */
+function describe(value: unknown): string {
+  if (typeof value === 'string') return JSON.stringify(value.slice(0, 40));
+  return value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+}
+
 export function parseJws(token: unknown, maxLength: number): JwsParseResult {
   if (typeof token !== 'string') return { ok: false, error: 'MALFORMED', detail: 'el token no es texto' };
+  // Primero el alfabeto: así el largo se mide en caracteres ASCII (= bytes) en todas las plataformas.
+  if (!TOKEN_CHARS.test(token)) return { ok: false, error: 'MALFORMED', detail: 'caracteres fuera de base64url y "."' };
   if (token.length > maxLength) return { ok: false, error: 'TOO_LARGE', detail: `más de ${maxLength} caracteres` };
   const parts = token.split('.');
   if (parts.length !== 3) return { ok: false, error: 'MALFORMED', detail: 'se esperaban 3 partes' };
@@ -43,23 +53,25 @@ export function parseJws(token: unknown, maxLength: number): JwsParseResult {
     return { ok: false, error: 'MALFORMED', detail: 'base64url inválido' };
   }
 
-  const header = parseCanonicalJson(headerBytes);
-  if (header === null) return { ok: false, error: 'NON_CANONICAL', detail: 'cabecera no canónica' };
+  const headerResult = parseCanonicalJson(headerBytes);
+  if (!headerResult.ok) return { ok: false, error: 'NON_CANONICAL', detail: 'cabecera no canónica' };
+  const header = headerResult.value;
   if (!isRecord(header)) return { ok: false, error: 'MALFORMED', detail: 'cabecera no es un objeto' };
-  if (header.alg !== 'ES256') return { ok: false, error: 'UNSUPPORTED_ALG', detail: `alg=${String(header.alg)}` };
+  if (header.alg !== 'ES256') return { ok: false, error: 'UNSUPPORTED_ALG', detail: `alg=${describe(header.alg)}` };
   const headerKeys = Object.keys(header).sort().join(',');
   if (headerKeys !== 'alg,kid,typ') {
     return { ok: false, error: 'MALFORMED', detail: `cabecera con claves no permitidas: ${headerKeys}` };
   }
   const typ = header.typ;
   if (typeof typ !== 'string' || !(MESSAGE_TYPES as readonly string[]).includes(typ)) {
-    return { ok: false, error: 'UNKNOWN_TYPE', detail: `typ=${String(typ)}` };
+    return { ok: false, error: 'UNKNOWN_TYPE', detail: `typ=${describe(typ)}` };
   }
   const kid = header.kid;
   if (typeof kid !== 'string' || !KID_RE.test(kid)) return { ok: false, error: 'MALFORMED', detail: 'kid inválido' };
 
-  const payload = parseCanonicalJson(payloadBytes);
-  if (payload === null) return { ok: false, error: 'NON_CANONICAL', detail: 'carga útil no canónica' };
+  const payloadResult = parseCanonicalJson(payloadBytes);
+  if (!payloadResult.ok) return { ok: false, error: 'NON_CANONICAL', detail: 'carga útil no canónica' };
+  const payload = payloadResult.value;
   if (!isRecord(payload)) return { ok: false, error: 'MALFORMED', detail: 'carga útil no es un objeto' };
 
   if (signature.length !== 64) return { ok: false, error: 'MALFORMED', detail: 'la firma debe tener 64 bytes (r||s)' };
