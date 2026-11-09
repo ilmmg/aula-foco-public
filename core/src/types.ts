@@ -27,8 +27,12 @@ export interface Policy {
   readonly wallToleranceMs: number;
   /** Salto máximo del reloj del sistema (respecto del monotónico) que no se considera manipulación. */
   readonly wallJumpToleranceMs: number;
-  /** Tras un reinicio sin red, ¿se usa el reloj del sistema si fue verificado y la hora automática está activa? */
+  /** Tras un reinicio, ¿se usa el reloj del sistema verificado en un arranque anterior? (por defecto no) */
   readonly trustWallAfterReboot: boolean;
+  /** Retroceso máximo del monotónico, en el mismo arranque, que se toma como lectura vieja y no como reinicio. */
+  readonly staleEnvToleranceMs: number;
+  /** Tiempo desde el arranque que se acredita como máximo a la cota inferior tras un reinicio. */
+  readonly maxBootCreditMs: number;
   /** Ida y vuelta máxima para que una sincronización cuente como precisa. */
   readonly maxSyncRttMs: number;
   /** Adelanto máximo admitido del `iat` de una orden respecto de la hora confiable. */
@@ -178,6 +182,8 @@ export interface ClockState {
   readonly hi: Anchor | null;
   readonly wallRef: { readonly wall: number; readonly mono: number } | null;
   readonly wallStatus: WallStatus;
+  /** Arranque en el que una sincronización precisa verificó el reloj del sistema. */
+  readonly wallVerifiedBootId: string | null;
   readonly lastSeen: {
     readonly bootId: string;
     readonly mono: number;
@@ -245,6 +251,8 @@ export interface StoredSession {
 export interface EndedSession {
   readonly sessionId: string;
   readonly classroomId: string;
+  /** 'ended': la sesión existió y terminó; 'precancel': llegó el desbloqueo antes que el bloqueo. */
+  readonly kind: 'ended' | 'precancel';
   /**
    * Hasta cuándo recordar que terminó (hora confiable). Pasado ese instante, una repetición de su
    * orden de bloqueo ya estaría vencida. null si no había hora confiable: se conserva hasta el tope.
@@ -260,7 +268,7 @@ export interface DeviceState {
   readonly guardianRoster: StoredGuardianRoster | null;
   readonly classrooms: Readonly<Record<string, StoredClassroom>>;
   readonly statements: Readonly<Record<string, StoredStatement>>;
-  /** Sesiones de bloqueo vigentes o planificadas, por sessionId. */
+  /** Sesiones de bloqueo vigentes o planificadas, por clave "classroomId/sessionId". */
   readonly sessions: Readonly<Record<string, StoredSession>>;
   readonly ended: readonly EndedSession[];
 }
@@ -279,6 +287,7 @@ export type IngestError =
   | 'WRONG_SCOPE'
   | 'ROLLBACK'
   | 'STALE'
+  | 'REVOCATION_HELD'
   | 'NO_GUARDIAN_ROSTER'
   | 'NO_CLASSROOM_ROSTER'
   | 'NOT_ENROLLED_IN_CLASSROOM'

@@ -10,6 +10,7 @@ import { DEFAULT_POLICY, resolvePolicy } from '../src/policy.ts';
 import { newKey } from './helpers.ts';
 
 const bytes = (s: string) => new TextEncoder().encode(s);
+const LONE_SURROGATE = String.fromCharCode(0xd800);
 
 describe('base64url', () => {
   test('ida y vuelta', () => {
@@ -27,22 +28,45 @@ describe('base64url', () => {
 
 describe('JSON canónico', () => {
   test('ordena claves y no deja espacios', () => {
-    assert.equal(canonicalize({ b: 1, a: [true, null, 'x'], c: { z: 0, y: -5 } }), '{"a":[true,null,"x"],"b":1,"c":{"y":-5,"z":0}}');
+    assert.equal(
+      canonicalize({ b: 1, a: [true, null, 'x'], c: { z: 0, y: -5 } }),
+      '{"a":[true,null,"x"],"b":1,"c":{"y":-5,"z":0}}',
+    );
   });
-  test('solo enteros seguros', () => {
+
+  test('solo enteros seguros y cadenas en ASCII imprimible sin comillas ni barra invertida', () => {
     assert.throws(() => canonicalize(1.5));
     assert.throws(() => canonicalize(2 ** 53));
     assert.equal(canonicalize(-0), '0');
+    const unsafe = ['é', 'a"b', 'a\\b', 'a\nb', String.fromCharCode(0), String.fromCharCode(0x7f), LONE_SURROGATE];
+    for (const value of unsafe) assert.throws(() => canonicalize(value), JSON.stringify(value));
+    assert.equal(canonicalize(' !#~'), '" !#~"');
   });
-  test('rechaza bytes que no estén ya en forma canónica', () => {
-    assert.deepEqual(parseCanonicalJson(bytes('{"a":1,"b":2}')), { a: 1, b: 2 });
-    for (const bad of ['{"b":2,"a":1}', '{ "a":1}', '{"a":1,"a":1}', '{"a":1.0}', '{"a":1e3}', '{"a":9007199254740993}', '﻿{"a":1}']) {
-      assert.equal(parseCanonicalJson(bytes(bad)), null, bad);
-    }
-    assert.equal(parseCanonicalJson(new Uint8Array([0x7b, 0xff, 0x7d])), null); // UTF-8 inválido
+
+  test('profundidad máxima 8', () => {
+    assert.equal(canonicalize([[[[[[[[1]]]]]]]]), '[[[[[[[[1]]]]]]]]');
+    assert.throws(() => canonicalize([[[[[[[[[1]]]]]]]]]));
   });
-  test('escapes como JSON.stringify (los puertos nativos deben coincidir)', () => {
-    assert.equal(canonicalize('a"b\\c\n\u0001é€'), '"a\\"b\\\\c\\n\\u0001é€"');
+
+  test('acepta solo bytes que ya estén en forma canónica (resultado explícito, también para null)', () => {
+    assert.deepEqual(parseCanonicalJson(bytes('{"a":1,"b":2}')), { ok: true, value: { a: 1, b: 2 } });
+    assert.deepEqual(parseCanonicalJson(bytes('null')), { ok: true, value: null });
+    const bad = [
+      '{"b":2,"a":1}',
+      '{ "a":1}',
+      '{"a":1,"a":1}',
+      '{"a":1.0}',
+      '{"a":1e3}',
+      '{"a":9007199254740993}',
+      `${String.fromCharCode(0xfeff)}{"a":1}`,
+      '{"a":"é"}',
+      '{"a":"\\n"}',
+      '{"a":"\\ud800"}',
+      '[[[[[[[[[1]]]]]]]]]',
+      '['.repeat(100_000),
+    ];
+    for (const text of bad) assert.deepEqual(parseCanonicalJson(bytes(text)), { ok: false }, text.slice(0, 30));
+    assert.deepEqual(parseCanonicalJson(new Uint8Array([0x7b, 0xff, 0x7d])), { ok: false }); // UTF-8 inválido
   });
 });
 
@@ -53,17 +77,16 @@ describe('claves JWK', () => {
     assert.match(kid, /^[A-Za-z0-9_-]{43}$/);
     assert.equal(jwkThumbprint(jwk), kid);
   });
+
   test('rechaza claves privadas, otras curvas y puntos fuera de la curva', () => {
     const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-    const priv = privateKey.export({ format: 'jwk' });
-    assert.equal(parsePublicJwk(priv), null);
+    assert.equal(parsePublicJwk(privateKey.export({ format: 'jwk' })), null);
     const p384 = generateKeyPairSync('ec', { namedCurve: 'P-384' }).publicKey.export({ format: 'jwk' });
     assert.equal(parsePublicJwk(p384), null);
     const { jwk } = newKey();
-    const y = b64uDecode(jwk.y) as Uint8Array;
-    const tweaked = new Uint8Array(y);
-    tweaked[31] = (tweaked[31] as number) ^ 1;
-    assert.equal(parsePublicJwk({ ...jwk, y: b64uEncode(tweaked) }), null);
+    const y = new Uint8Array(b64uDecode(jwk.y) as Uint8Array);
+    y[31] = (y[31] as number) ^ 1;
+    assert.equal(parsePublicJwk({ ...jwk, y: b64uEncode(y) }), null);
     assert.equal(parsePublicJwk({ ...jwk, x: 'AA' }), null);
   });
 });
@@ -85,10 +108,19 @@ describe('JWS ES256', () => {
     sig[10] = (sig[10] as number) ^ 0x40;
     assert.equal(verifySignature({ ...parsed.value, signature: sig }, keyOf(k.jwk)), false);
   });
-  test('cabeceras no permitidas', () => {
+
+  test('nunca lanza: tokens raros devuelven error', () => {
     assert.deepEqual(parseJws(42, 100), { ok: false, error: 'MALFORMED', detail: 'el token no es texto' });
-    const r = parseJws('a.b', 100);
-    assert.equal(r.ok, false);
+    assert.equal(parseJws('a.b', 100).ok, false);
+    const enc = (x: string) => b64uEncode(new TextEncoder().encode(x));
+    const zeros = b64uEncode(new Uint8Array(64));
+    const weird = [
+      `${enc('{"alg":{"toString":1},"kid":"x","typ":"y"}')}.${enc('{}')}.${zeros}`,
+      `${enc(`{"alg":"ES256","kid":"${'a'.repeat(43)}","typ":{"toString":1}}`)}.${enc('{}')}.${zeros}`,
+      `${enc('{"alg":[{"toString":1}],"kid":"x","typ":"y"}')}.${enc('{}')}.AA`,
+      `${'a'.repeat(10)}é.b.c`,
+    ];
+    for (const token of weird) assert.equal(parseJws(token, 10_000).ok, false, token.slice(0, 20));
   });
 });
 
@@ -108,6 +140,7 @@ describe('intervalos', () => {
 describe('política', () => {
   test('valores por defecto válidos y rechazo de valores fuera de rango', () => {
     assert.deepEqual(resolvePolicy(), DEFAULT_POLICY);
+    assert.equal(DEFAULT_POLICY.trustWallAfterReboot, false);
     assert.equal(resolvePolicy({ maxSessionMs: 1000 }).maxSessionMs, 1000);
     assert.throws(() => resolvePolicy({ clockDriftPpm: -1 }));
     assert.throws(() => resolvePolicy({ maxSessionMs: 1.5 }));

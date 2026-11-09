@@ -11,7 +11,8 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "vectors": "node scripts/gen-vectors.ts",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test && npm run mutants",
+    "mutants": "node scripts/mutants.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
