@@ -252,8 +252,14 @@ to the generated `settings.gradle`, and the Expo module declares
 
 **Exit criteria.**
 
-- [ ] 100 % of the vectors with identical `expect` and `digest`.
-- [ ] `npm run mutants` in `core/` still detects every mutant.
+- [x] 100 % of the vectors with identical `expect` and `digest` (56 scenarios, 789 steps).
+- [x] `npm run mutants` in `core/` still detects every mutant.
+
+**Progress (2026-12-04).** Done. Kotlin 2.2.0 and Gradle 9.4.1, the same versions as
+Expo SDK 58. The policy lives in `PolicyDefaults.kt` because the `Policy` type is in
+`Types.kt`. Five manual mutants of the port (drift, held revocation, JSON key order,
+off-curve point, and lock end) each fail between 1 and 169 steps. CI runs the
+`core-kotlin` job.
 
 ### Sprint 2 — Android lock enforcement (3 weeks)
 

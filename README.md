@@ -208,6 +208,7 @@ La referencia completa de endpoints está en [`docs/api-backend.md`](docs/api-ba
 |---|---|
 | Protocolo del núcleo | Borrador normativo v1 documentado. |
 | `core/` TypeScript | Implementación de referencia y pruebas de conformidad. |
+| `core-kotlin/` | Port Kotlin/JVM: pasa el 100 % de los vectores (Sprint 1). |
 | Backend | Sin datos personales, claves selladas, dispositivos y operadores autenticados por firma (Sprint 3). |
 | App del tutor | Implementada en web (PWA) con firmas ES256 (Web Crypto API). |
 | App del docente | Implementada en web (PWA) con control de aula y monitoreo en vivo. |
