@@ -9,7 +9,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "dev": "node --watch src/index.ts",
+    "dev": "node --watch src/index.ts --dev",
     "start": "node src/index.ts",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck",

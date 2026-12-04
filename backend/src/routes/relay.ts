@@ -1,76 +1,75 @@
+// Relay de mensajes firmados. El servidor transporta, el teléfono decide; aun así el relay verifica
+// cada token antes de guardarlo y reenviarlo, para que nadie use el servidor para inundar teléfonos:
+//   - la sesión del tutor o docente coincide con el emisor del token;
+//   - el payload cumple el esquema del núcleo;
+//   - la firma corresponde a la clave registrada de ese tutor o docente.
+
 import { Hono } from 'hono';
-import { db } from '../db.ts';
-import { wsHub } from '../ws.ts';
-import { parseJws } from '../../../core/src/jws.ts';
+import { jwkThumbprint, publicKeyObject } from '../../../core/src/jwk.ts';
+import { parseJws, verifySignature, type ParsedJws } from '../../../core/src/jws.ts';
 import { DEFAULT_POLICY } from '../../../core/src/policy.ts';
+import { parseCommand, parseGrant, parseRevoke } from '../../../core/src/schema.ts';
+import type { EcPublicJwk, MessageType } from '../../../core/src/types.ts';
+import type { AppContext } from '../context.ts';
+import { operatorKey, requireOperator, type OperatorVariables } from '../auth/operators.ts';
+import { rateLimit } from '../middleware/rate-limit.ts';
 
-export const relayRouter = new Hono();
+function parseToken(raw: unknown, typ: MessageType): ParsedJws | null {
+  const parsed = parseJws(raw, DEFAULT_POLICY.maxTokenLength);
+  return parsed.ok && parsed.value.typ === typ ? parsed.value : null;
+}
 
-// Enviar autorización del tutor
-relayRouter.post('/grants', async (c) => {
-  const body = await c.req.json().catch(() => ({}));
-  const token = String(body.token ?? '');
+function signedBy(parsed: ParsedJws, jwk: EcPublicJwk | null): boolean {
+  if (!jwk || parsed.kid !== jwkThumbprint(jwk)) return false;
+  const key = publicKeyObject(jwk);
+  return key !== null && verifySignature(parsed, key);
+}
 
-  const parsed = parseJws(token, DEFAULT_POLICY.maxTokenLength);
-  if (!parsed.ok || parsed.value.typ !== 'af-grant+jws') {
-    return c.json({ ok: false, error: 'Token inválido o tipo no es af-grant+jws' }, 400);
+export function relayRouter({ db, hub }: AppContext) {
+  const router = new Hono<{ Variables: OperatorVariables }>();
+  const perOperator = rateLimit('operator', { capacity: 30, refillPerSecond: 0.5 }, operatorKey);
+
+  for (const kind of ['grant', 'revoke'] as const) {
+    const path = kind === 'grant' ? '/grants' : '/revocations';
+    const typ: MessageType = kind === 'grant' ? 'af-grant+jws' : 'af-revoke+jws';
+    router.post(path, requireOperator(db, 'guardian'), perOperator, async (c) => {
+      const body = await c.req.json().catch(() => ({}));
+      const parsed = parseToken(body.token, typ);
+      if (!parsed) return c.json({ ok: false, error: `Token inválido o tipo distinto de ${typ}` }, 400);
+      const schema = kind === 'grant' ? parseGrant(parsed.payload) : parseRevoke(parsed.payload);
+      if (!schema.ok) return c.json({ ok: false, error: `Payload inválido: ${schema.detail}` }, 400);
+      const p = schema.value;
+      const op = c.get('operator');
+      if (p.schoolId !== op.schoolId || p.studentId !== op.scopeId || p.gid !== op.subjectId) {
+        return c.json({ ok: false, error: 'El token no corresponde al tutor de la sesión' }, 403);
+      }
+      if (!signedBy(parsed, db.getGuardianKey(p.schoolId, p.studentId, p.gid))) {
+        return c.json({ ok: false, error: 'Firma inválida para la clave registrada del tutor' }, 403);
+      }
+      db.saveGuardianStatement(p.schoolId, p.studentId, p.gid, p.seq, kind, body.token);
+      hub.broadcastToStudent(p.schoolId, p.studentId, body.token);
+      return c.json({ ok: true });
+    });
   }
 
-  const p = parsed.value.payload as any;
-  const schoolId = String(p.schoolId ?? '');
-  const studentId = String(p.studentId ?? '');
-  const gid = String(p.gid ?? '');
-  const seq = Number(p.seq ?? 0);
+  router.post('/commands', requireOperator(db, 'teacher'), perOperator, async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = parseToken(body.token, 'af-cmd+jws');
+    if (!parsed) return c.json({ ok: false, error: 'Token inválido o tipo distinto de af-cmd+jws' }, 400);
+    const schema = parseCommand(parsed.payload);
+    if (!schema.ok) return c.json({ ok: false, error: `Payload inválido: ${schema.detail}` }, 400);
+    const p = schema.value;
+    const op = c.get('operator');
+    if (p.schoolId !== op.schoolId || p.classroomId !== op.scopeId || p.tid !== op.subjectId) {
+      return c.json({ ok: false, error: 'El token no corresponde al docente de la sesión' }, 403);
+    }
+    if (!signedBy(parsed, db.getTeacherKey(p.schoolId, p.classroomId, p.tid))) {
+      return c.json({ ok: false, error: 'Firma inválida para la clave registrada del docente' }, 403);
+    }
+    db.saveCommand(p.cmdId, p.schoolId, p.classroomId, p.sessionId, p.action, body.token, p.iat, p.action === 'lock' ? p.exp : undefined);
+    hub.broadcastToClassroom(p.schoolId, p.classroomId, body.token);
+    return c.json({ ok: true });
+  });
 
-  db.saveGuardianStatement(schoolId, studentId, gid, seq, 'grant', token);
-  wsHub.broadcastToStudent(schoolId, studentId, token);
-
-  return c.json({ ok: true });
-});
-
-// Enviar revocación u oposición del tutor
-relayRouter.post('/revocations', async (c) => {
-  const body = await c.req.json().catch(() => ({}));
-  const token = String(body.token ?? '');
-
-  const parsed = parseJws(token, DEFAULT_POLICY.maxTokenLength);
-  if (!parsed.ok || parsed.value.typ !== 'af-revoke+jws') {
-    return c.json({ ok: false, error: 'Token inválido o tipo no es af-revoke+jws' }, 400);
-  }
-
-  const p = parsed.value.payload as any;
-  const schoolId = String(p.schoolId ?? '');
-  const studentId = String(p.studentId ?? '');
-  const gid = String(p.gid ?? '');
-  const seq = Number(p.seq ?? 0);
-
-  db.saveGuardianStatement(schoolId, studentId, gid, seq, 'revoke', token);
-  wsHub.broadcastToStudent(schoolId, studentId, token);
-
-  return c.json({ ok: true });
-});
-
-// Enviar orden de bloqueo o desbloqueo del docente
-relayRouter.post('/commands', async (c) => {
-  const body = await c.req.json().catch(() => ({}));
-  const token = String(body.token ?? '');
-
-  const parsed = parseJws(token, DEFAULT_POLICY.maxTokenLength);
-  if (!parsed.ok || parsed.value.typ !== 'af-cmd+jws') {
-    return c.json({ ok: false, error: 'Token inválido o tipo no es af-cmd+jws' }, 400);
-  }
-
-  const p = parsed.value.payload as any;
-  const cmdId = String(p.cmdId ?? '');
-  const schoolId = String(p.schoolId ?? '');
-  const classroomId = String(p.classroomId ?? '');
-  const sessionId = String(p.sessionId ?? '');
-  const action = p.action === 'unlock' ? 'unlock' : 'lock';
-  const iat = Number(p.iat ?? Date.now());
-  const exp = p.exp !== undefined ? Number(p.exp) : undefined;
-
-  db.saveCommand(cmdId, schoolId, classroomId, sessionId, action, token, iat, exp);
-  wsHub.broadcastToClassroom(schoolId, classroomId, token);
-
-  return c.json({ ok: true });
-});
+  return router;
+}

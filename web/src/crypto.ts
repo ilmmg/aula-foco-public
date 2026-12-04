@@ -124,3 +124,9 @@ export async function getOrCreateStoredKey(keyId: string): Promise<{
   localStorage.setItem(`af_pub_${keyId}`, JSON.stringify(generated.publicJwk));
   return generated;
 }
+
+/** Firma ES256 (r||s, 64 bytes) en base64url de un texto de desafío. WebCrypto ya entrega r||s. */
+export async function signText(privateKey: CryptoKey, text: string): Promise<string> {
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: { name: 'SHA-256' } }, privateKey, new TextEncoder().encode(text));
+  return base64urlEncode(sig);
+}

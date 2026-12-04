@@ -1,58 +1,38 @@
-import { Hono } from 'hono';
-import { cors } from 'hono/cors';
-import { serve } from '@hono/node-server';
-import { db } from './db.ts';
-import { wsHub } from './ws.ts';
-import { schoolsRouter } from './routes/schools.ts';
-import { guardiansRouter } from './routes/guardians.ts';
-import { classroomsRouter } from './routes/classrooms.ts';
-import { timeSyncRouter } from './routes/time-sync.ts';
-import { enrollRouter } from './routes/enroll.ts';
-import { relayRouter } from './routes/relay.ts';
-import { acksRouter } from './routes/acks.ts';
+import { resolve } from 'node:path';
+import { loadSecrets, SecretsError } from './crypto/secrets.ts';
+import { startServer } from './app.ts';
 
-const app = new Hono();
+// `--dev` (npm run dev): permite arrancar sin AF_ENCRYPTION_KEY ni AF_PEPPER_KEY, con claves fijas
+// de desarrollo, y crea la escuela de demo. Nunca usarlo con datos reales.
+const dev = process.argv.includes('--dev');
 
-// Middleware
-app.use('*', cors({
-  origin: '*',
-  allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowHeaders: ['Content-Type', 'Authorization'],
-}));
-
-// Health check
-app.get('/health', (c) => c.json({ ok: true, timestamp: Date.now(), service: 'aulafoco-backend' }));
-
-// Montar rutas de la API
-app.route('/api', schoolsRouter);
-app.route('/api', guardiansRouter);
-app.route('/api', classroomsRouter);
-app.route('/api', timeSyncRouter);
-app.route('/api', enrollRouter);
-app.route('/api', relayRouter);
-app.route('/api', acksRouter);
-
-// Inicialización de datos de demo si la base está nueva
-function bootstrapDemoData() {
-  const demoSchoolId = 'escuela-demo';
-  const school = db.getSchool(demoSchoolId);
-  if (!school) {
-    console.log('[Bootstrap] Creando escuela de demo:', demoSchoolId);
-    db.createSchool(demoSchoolId, 'Escuela N° 1 Demo');
-    db.createClassroom(demoSchoolId, 'aula-101', '5to Grado A');
+let secrets;
+try {
+  secrets = loadSecrets(process.env, { dev });
+} catch (err) {
+  if (err instanceof SecretsError) {
+    console.error(`[Aula Foco Backend] No arranca: ${err.message}`);
+    console.error('Para desarrollo local usar `npm run dev`, que acepta claves de desarrollo.');
+    process.exit(1);
   }
+  throw err;
+}
+if (secrets.dev) {
+  console.warn('[Aula Foco Backend] MODO DESARROLLO: claves fijas y públicas. No usar con datos reales.');
 }
 
-bootstrapDemoData();
-
-const port = Number(process.env.PORT ?? 3000);
-const server = serve({
-  fetch: app.fetch,
-  port,
-}, (info) => {
-  console.log(`[Aula Foco Backend] Servidor HTTP escuchando en http://localhost:${info.port}`);
+const corsOrigins = (process.env.AF_CORS_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean);
+const running = await startServer({
+  secrets,
+  dbPath: resolve(process.env.DB_PATH ?? './data/aulafoco.db'),
+  port: Number(process.env.PORT ?? 3000),
+  corsOrigins: corsOrigins.length > 0 ? corsOrigins : dev ? ['http://localhost:5173'] : [],
 });
 
-// Inicializar WebSocket en /ws
-wsHub.init(server);
-console.log(`[Aula Foco Backend] WebSocket activo en ws://localhost:${port}/ws`);
+if (dev && !running.ctx.db.getSchool('escuela-demo')) {
+  console.log('[Bootstrap] Creando escuela de demo: escuela-demo');
+  running.ctx.db.createSchool('escuela-demo', 'Escuela N° 1 Demo');
+  running.ctx.db.createClassroom('escuela-demo', 'aula-101', '5to Grado A');
+}
+
+console.log(`[Aula Foco Backend] HTTP en http://localhost:${running.port} · WebSocket en ws://localhost:${running.port}/ws`);

@@ -24,53 +24,76 @@ belongs to [`core/`](../../core) and runs on the student device.
 ```bash
 npm install
 npm run check
-npm start
+npm test
+npm run dev
 ```
 
-The server listens on `http://localhost:3000`. A new database creates the demo
-school `escuela-demo` and classroom `aula-101`. Disable or replace demo
-bootstrap before production.
+`npm run dev` starts with `--dev`: if `AF_ENCRYPTION_KEY` and `AF_PEPPER_KEY`
+are missing, it uses **fixed, public** development keys, allows CORS from
+`http://localhost:5173`, and creates `escuela-demo` with classroom
+`aula-101`. Never use it with real data.
+
+### Production
+
+`npm start` **refuses to start** without both keys. Generate each with:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+Keep them outside the repository (the deployment's secret manager) with a
+backup: without `AF_ENCRYPTION_KEY` the school keys cannot be opened, and
+without `AF_PEPPER_KEY` the same student would get a different pseudonym.
 
 ## Configuration
 
 | Variable | Default | Description |
 |---|---:|---|
+| `AF_ENCRYPTION_KEY` | — (required) | 32 bytes, base64url. Seals private keys in the database (AES-256-GCM). |
+| `AF_PEPPER_KEY` | — (required) | 32 bytes, base64url, different from the above. Derives pseudonyms (HMAC-SHA256). |
+| `AF_CORS_ORIGINS` | none | Comma-separated allowed origins. Empty: no CORS (same origin or proxy). |
 | `PORT` | `3000` | HTTP and WebSocket port. |
-| `DB_PATH` | `./data/aulafoco.db` | Persistent SQLite file. |
+| `DB_PATH` | `./data/aulafoco.db` | SQLite file. A single process writes to it. |
 
 ## Data model
 
-SQLite stores schools and prototype P-256 keys, students and devices, guardians
-and signed rosters, classrooms and their members, the latest guardian
-statements, received commands, and each device's latest acknowledgement.
+SQLite holds, **with no personal data**:
 
-Private keys are currently stored as JWK JSON in SQLite. This is suitable only
-for controlled development. Production must use a KMS/HSM or dedicated signing
-service and must not keep exportable private key material in the database.
+- schools, with their private keys sealed;
+- students (pseudonym) and the public key of their single device;
+- enrollment tickets (hash only) and operator sessions (hash only);
+- guardians and teachers (opaque ID and public key) and the signed rosters;
+- classrooms, latest guardian statements, and received commands;
+- the latest acknowledgement per student.
+
+The schema is versioned with `PRAGMA user_version` (`src/migrate.ts`). On a
+database from the previous MVP, migration `0002_zero_pii` deletes names, seals
+private keys, and requires phones to re-enroll (they had no key before). Back up
+the file before upgrading.
 
 ## Integration flow
 
 1. Create or select a school.
-2. Enroll a student device and transfer the returned `qrData`.
-3. Create a classroom and associate teachers and students.
-4. Register guardian public keys; the backend creates the signed roster.
-5. Request `POST /api/time-sync` for an `af-time+jws` attestation.
-6. Relay guardian grants/revocations and teacher commands.
-7. The device ingests tokens through `@aulafoco/core`.
-8. The device reports its `Decision` through `/api/acks` or WebSocket.
-
-See [`backend-api.md`](backend-api.md) for the complete API reference.
+2. Create the student from the school's internal ID; keep the display name only
+   in the local alias file.
+3. Issue an enrollment ticket and show it as an in-person QR code.
+4. The phone generates its key, enrolls with the ticket, and opens the
+   WebSocket by answering the challenge.
+5. Create the classroom, register guardians and teachers with their public JWK,
+   and add students to the classroom.
+6. Guardians and teachers sign in with a signed challenge and send grants,
+   revocations, and commands to the relay.
+7. The phone ingests tokens with `@aulafoco/core` and sends its `Decision` as an
+   `ack` over the WebSocket.
 
 ## Current MVP limitations
 
-- No operator authentication or authorization.
-- Open CORS (`*`).
-- No rate limiting, quotas, pagination, or immutable audit log.
-- Relay parses and classifies tokens but final signature, scope, sequence,
-  session, and policy validation must run on the device.
-- WebSocket `deviceId` identifies a connection but is not a credential.
-- Automatic demo data bootstrap.
-- No dedicated HTTP/WebSocket integration test suite yet.
+- School administration is unauthenticated.
+- Private keys are sealed, but `AF_ENCRYPTION_KEY` lives in the process; KMS/HSM
+  signing is planned for Sprint 7.
+- Rate limits and challenges live in memory: single process only.
+- No immutable audit trail or pagination.
+- The current mobile app uses the old enrollment and does not work with this
+  backend until Sprint 2.
 
-Do not expose this service directly to the Internet until these issues are
-addressed.
+Do not expose administration to the Internet until these are resolved.

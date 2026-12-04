@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { KeyRound, ShieldCheck, ShieldAlert, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
 import { getOrCreateStoredKey, signJwsInBrowser, type EcPublicJwk } from '../crypto.ts';
+import { api, demoStudentId, operatorSession } from '../api.ts';
+import { aliasOf } from '../aliases.ts';
 
 export function TutorView({ schoolId }: { schoolId: string }) {
   const [gid, setGid] = useState('tutor-mama');
-  const [studentId, setStudentId] = useState('alumno-1');
+  const [studentId, setStudentId] = useState('');
   const [keyInfo, setKeyInfo] = useState<{ keyPair: CryptoKeyPair; publicJwk: EcPublicJwk; kid: string } | null>(null);
   const [isRegistered, setIsRegistered] = useState(false);
   const [seq, setSeq] = useState(1);
@@ -14,6 +16,16 @@ export function TutorView({ schoolId }: { schoolId: string }) {
   useEffect(() => {
     initKey();
   }, [gid]);
+
+  // Demo: el alumno de prueba (su seudónimo lo calcula el servidor).
+  useEffect(() => {
+    demoStudentId(schoolId).then(setStudentId).catch(() => {});
+  }, [schoolId]);
+
+  async function relay(path: string, token: string) {
+    const session = await operatorSession('guardian', schoolId, studentId, gid, keyInfo!.keyPair.privateKey);
+    return (await api(path, { body: { token }, token: session })).data;
+  }
 
   async function initKey() {
     try {
@@ -28,17 +40,10 @@ export function TutorView({ schoolId }: { schoolId: string }) {
     if (!keyInfo) return;
     setMsg(null);
     try {
-      const res = await fetch(`/api/schools/${schoolId}/students/${studentId}/guardians`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          gid,
-          name: 'Mamá de ' + studentId,
-          publicJwk: keyInfo.publicJwk,
-          status: 'active',
-        }),
+      // Sin nombre: el servidor solo guarda el gid y la clave pública.
+      const { data } = await api(`/schools/${schoolId}/students/${studentId}/guardians`, {
+        body: { gid, publicJwk: keyInfo.publicJwk, status: 'active' },
       });
-      const data = await res.json();
       if (data.ok) {
         setIsRegistered(true);
         setMsg({ text: 'Clave del tutor registrada exitosamente en el padrón escolar', type: 'success' });
@@ -102,13 +107,8 @@ export function TutorView({ schoolId }: { schoolId: string }) {
       const token = await signJwsInBrowser('af-grant+jws', keyInfo.kid, payload, keyInfo.keyPair.privateKey);
       setLastToken(token);
 
-      // Envío al backend para relevo
-      const res = await fetch('/api/grants', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-      });
-      const data = await res.json();
+      // Envío al backend para relevo, con la sesión firmada del tutor
+      const data = await relay('/grants', token);
       if (data.ok) {
         setSeq(nextSeq);
         setMsg({ text: `Autorización firmada y transmitida (secuencia ${nextSeq}). Ventana: Lun-Vie 8:00-13:00`, type: 'success' });
@@ -138,12 +138,7 @@ export function TutorView({ schoolId }: { schoolId: string }) {
       const token = await signJwsInBrowser('af-revoke+jws', keyInfo.kid, payload, keyInfo.keyPair.privateKey);
       setLastToken(token);
 
-      const res = await fetch('/api/revocations', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-      });
-      const data = await res.json();
+      const data = await relay('/revocations', token);
       if (data.ok) {
         setSeq(nextSeq);
         setMsg({ text: `Revocación / Oposición expresa firmada (secuencia ${nextSeq}). El teléfono NO podrá bloquearse.`, type: 'error' });
@@ -198,7 +193,9 @@ export function TutorView({ schoolId }: { schoolId: string }) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">ID del Alumno (Hijo/a)</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Alumno (hijo/a){studentId && aliasOf(schoolId, studentId) ? `: ${aliasOf(schoolId, studentId)}` : ''}
+            </label>
             <input
               type="text"
               value={studentId}

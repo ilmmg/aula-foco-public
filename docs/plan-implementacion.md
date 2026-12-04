@@ -351,10 +351,17 @@ acuse son los de `decide()` más los de plataforma: `ACCESSIBILITY_OFF`,
 
 **Criterio de salida.**
 
-- [ ] `zero-pii.test.ts` en verde.
-- [ ] Sin `AF_ENCRYPTION_KEY` o `AF_PEPPER_KEY` el servidor no arranca.
-- [ ] El WebSocket rechaza conexiones sin desafío firmado.
-- [ ] Un segundo teléfono para el mismo alumno es rechazado sin QR presencial.
+- [x] `zero-pii.test.ts` en verde.
+- [x] Sin `AF_ENCRYPTION_KEY` o `AF_PEPPER_KEY` el servidor no arranca.
+- [x] El WebSocket rechaza conexiones sin desafío firmado.
+- [x] Un segundo teléfono para el mismo alumno es rechazado sin QR presencial.
+
+**Avance (2026-12-04).** Hecho, con dos diferencias respecto de la tabla: las
+migraciones son TypeScript (`src/migrate.ts`) en lugar de archivos `.sql`, porque
+la 0002 también sella las claves existentes; y las rutas se arman con un
+contexto (`src/app.ts`) en lugar de singletons, para levantar servidores reales
+en las pruebas. La administración escolar sigue sin autenticación. La app
+móvil queda incompatible hasta el Sprint 2 (necesita `DeviceKey`).
 
 ### Sprint 4 — Núcleo en Swift (2–3 semanas)
 
