@@ -62,13 +62,58 @@ object Jws {
         return JwsParseResult.Ok(ParsedJws(typ, kid, payload, "$h.$p".toByteArray(Charsets.US_ASCII), signature))
     }
 
-    fun verifySignature(parsed: ParsedJws, key: PublicKey): Boolean = try {
-        Signature.getInstance("SHA256withECDSAinP1363Format").run {
-            initVerify(key)
-            update(parsed.signingInput)
-            verify(parsed.signature)
+    /**
+     * Verifica la firma r||s de 64 bytes. Se convierte a DER y se usa SHA256withECDSA, que existe en la
+     * JVM y en Android (SHA256withECDSAinP1363Format solo existe en la JVM de escritorio).
+     */
+    fun verifySignature(parsed: ParsedJws, key: PublicKey): Boolean = verifyP1363(parsed.signingInput, parsed.signature, key)
+
+    fun verifyP1363(message: ByteArray, signature: ByteArray, key: PublicKey): Boolean {
+        val der = p1363ToDer(signature) ?: return false
+        return try {
+            Signature.getInstance("SHA256withECDSA").run {
+                initVerify(key)
+                update(message)
+                verify(der)
+            }
+        } catch (_: Exception) {
+            false
         }
-    } catch (_: Exception) {
-        false
+    }
+
+    /** r||s (32 + 32 bytes) → SEQUENCE { INTEGER r, INTEGER s } en DER. null si r o s es cero. */
+    fun p1363ToDer(signature: ByteArray): ByteArray? {
+        if (signature.size != 64) return null
+        fun integer(raw: ByteArray): ByteArray? {
+            var start = 0
+            while (start < raw.size && raw[start] == 0.toByte()) start++
+            if (start == raw.size) return null
+            val body = raw.copyOfRange(start, raw.size)
+            val padded = if (body[0].toInt() and 0x80 != 0) byteArrayOf(0) + body else body
+            return byteArrayOf(0x02, padded.size.toByte()) + padded
+        }
+        val r = integer(signature.copyOfRange(0, 32)) ?: return null
+        val s = integer(signature.copyOfRange(32, 64)) ?: return null
+        val content = r + s
+        return byteArrayOf(0x30, content.size.toByte()) + content
+    }
+
+    /** SEQUENCE { INTEGER r, INTEGER s } en DER → r||s de 64 bytes (para firmas hechas en el dispositivo). */
+    fun derToP1363(der: ByteArray): ByteArray? {
+        if (der.size < 8 || der[0] != 0x30.toByte()) return null
+        var pos = 2
+        val out = ByteArray(64)
+        for (part in 0..1) {
+            if (pos + 2 > der.size || der[pos] != 0x02.toByte()) return null
+            val len = der[pos + 1].toInt() and 0xFF
+            pos += 2
+            if (pos + len > der.size) return null
+            var value = der.copyOfRange(pos, pos + len)
+            while (value.size > 32 && value[0] == 0.toByte()) value = value.copyOfRange(1, value.size)
+            if (value.size > 32) return null
+            value.copyInto(out, part * 32 + (32 - value.size))
+            pos += len
+        }
+        return out
     }
 }
