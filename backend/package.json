@@ -1,6 +1,7 @@
 {
   "name": "@aulafoco/backend",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "description": "Backend del MVP de Aula Foco: atestaciones de hora, relevo de mensajes y gestión de padrones.",

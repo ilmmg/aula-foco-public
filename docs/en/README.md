@@ -141,12 +141,16 @@ limiting, immutable audit logs, or protected key storage. See
 
 1. Read the [core protocol](protocol-core.md) before changing decision rules.
 2. Keep behavior portable; add tests and update vectors for core changes.
-3. Run `npm run check` in both `core` and `backend`.
+3. Run `npm run check` at the repository root (it also checks licenses). GitHub
+   Actions CI runs it on every PR and every push to `master`.
 4. Never commit private keys, real SQLite databases, personal data, or `.env`
    files.
 5. Document API, protocol, persistence, and security changes.
+6. If you copy third-party code, record it in
+   [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md) in the same PR.
 
 ## License
 
-The repository does not currently declare an open-source license. Do not assume
-redistribution rights until a `LICENSE` file is added.
+Aula Foco is distributed under the [Apache License 2.0](../../LICENSE). See also
+[`NOTICE`](../../NOTICE) and [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md),
+which records any third-party code copied into the repository.

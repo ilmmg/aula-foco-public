@@ -60,8 +60,8 @@ Tres hallazgos cambian el orden del trabajo:
 
 ## 3. Veredicto por repositorio
 
-**Regla de licencias.** Aula Foco todavía no declara licencia (decisión D2).
-Hasta entonces:
+**Regla de licencias.** Aula Foco se distribuye bajo Apache-2.0 (decisión D2,
+tomada el 2026-12-04). Por eso:
 
 - **MIT / Apache-2.0:** se puede reutilizar código, conservando el aviso en
   `THIRD_PARTY_NOTICES.md`.
@@ -517,7 +517,7 @@ flowchart LR
 | ID | Decisión | Recomendación |
 |---|---|---|
 | D1 | Renombrar `android/` → `mobile/` | Sí, en el Sprint 0, antes de agregar iOS |
-| D2 | Licencia de Aula Foco | Definirla antes de reutilizar código de `expo-app-blocker`; condiciona qué puede tomarse de repos AGPL/GPL |
+| D2 | Licencia de Aula Foco | **Decidida (2026-12-04): Apache-2.0.** Ver [`LICENSE`](../LICENSE) y [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md). De repos AGPL/GPL solo se toman patrones |
 | D3 | Modo de autorización iOS | `.child` con Compartir en familia: el tutor aprueba desde su dispositivo y el alumno no puede quitar la app. `.individual` como alternativa, con detección de revocación |
 | D4 | Órdenes inmediatas en iOS con la app cerrada | Push silenciosa por APNs, o limitarse a bloqueos planificados con `nbf` |
 | D5 | Distribución Android | Play Store (sin el paso de "ajustes restringidos", pero sujeto a la política de `AccessibilityService`) o instalación directa (con ese paso) |

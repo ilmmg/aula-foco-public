@@ -156,6 +156,15 @@ La referencia completa de endpoints está en [`docs/api-backend.md`](docs/api-ba
 
 ## Comandos
 
+### Raíz
+
+| Comando | Resultado |
+|---|---|
+| `npm run install:all` | `npm ci` en los cuatro paquetes. |
+| `npm run check` | Licencias, check de `core`, typecheck de `backend`, build de `web` y typecheck de `android`. Es lo mismo que corre el CI. |
+| `npm run licenses` | Verifica que Aula Foco sea Apache-2.0 y que todas las dependencias tengan licencias compatibles. |
+| `npm test` | Pruebas de `core`, `backend` y `android`. |
+
 ### `core`
 
 | Comando | Resultado |
@@ -227,12 +236,16 @@ real.
    reglas de decisión.
 2. Mantener el comportamiento multiplataforma: cualquier cambio del núcleo debe
    incluir pruebas y, cuando corresponda, actualizar los vectores.
-3. Ejecutar `npm run check` en `core` y `backend`.
+3. Ejecutar `npm run check` en la raíz. El CI de GitHub Actions lo corre en
+   cada PR y en cada push a `master`.
 4. No incluir claves privadas, bases SQLite reales, datos personales ni archivos
    de entorno en commits.
 5. Documentar cambios de API, protocolo, persistencia o seguridad.
+6. Si se copia código de terceros, registrarlo en
+   [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) en el mismo PR.
 
 ## Licencia
 
-Este repositorio todavía no declara una licencia de código abierto. No asumir
-permisos de redistribución hasta que se agregue un archivo `LICENSE`.
+Aula Foco se distribuye bajo la [Licencia Apache 2.0](LICENSE). Ver también
+[`NOTICE`](NOTICE) y [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), donde
+se registra todo código de terceros copiado al repositorio.

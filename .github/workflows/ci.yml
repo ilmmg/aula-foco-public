@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  licencias:
+    name: Licencias
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - run: npm run licenses
+
+  check:
+    name: Check y tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 22.18 es el mínimo de "engines" en core y backend.
+        node: ['22.18', '26']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: '*/package-lock.json'
+      - name: Instalar dependencias
+        run: npm run install:all
+      # Licencias, typecheck, tests y mutantes del núcleo, typecheck del backend,
+      # build de web y typecheck de android.
+      - name: npm run check
+        run: npm run check
+      - name: Tests de backend y android
+        run: npm run test:backend && npm run test:android
