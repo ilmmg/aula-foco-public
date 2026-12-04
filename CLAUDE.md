@@ -1,0 +1,6 @@
+- Nunca expongas claves privadas en las respuestas de `GET /api/schools/:id`.
+- No publiques los endpoints de administración en Internet; la API del MVP no tiene autenticación.
+- Regenera `vectors/conformance.json` con `npm run vectors` en `core/`; se genera desde los escenarios.
+- Ejecuta `npm run check` en la raíz para typecheck de core y backend, build de web y typecheck de android.
+- No compartas el archivo SQLite entre procesos que escriben sin una estrategia de despliegue explícita.
+- Usa identificadores que cumplan `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`.
