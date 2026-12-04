@@ -51,3 +51,19 @@ jobs:
       - name: Prebuild Android (Expo)
         working-directory: mobile
         run: npx expo prebuild --platform android --clean --no-install
+
+  core-kotlin:
+    name: Núcleo Kotlin (vectores de conformidad)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      # Valida que gradle-wrapper.jar sea un wrapper oficial de Gradle y cachea las dependencias.
+      - uses: gradle/actions/setup-gradle@v5
+      # Lee core/vectors/conformance.json: los 56 vectores y 789 pasos de la referencia TypeScript.
+      - name: ./gradlew test
+        working-directory: core-kotlin
+        run: ./gradlew test --console=plain

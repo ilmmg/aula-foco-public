@@ -254,8 +254,14 @@ declara como `implementation project(":core-kotlin")`.
 
 **Criterio de salida.**
 
-- [ ] 100 % de los vectores con `expect` y `digest` idénticos.
-- [ ] `npm run mutants` en `core/` sigue detectando todos los mutantes.
+- [x] 100 % de los vectores con `expect` y `digest` idénticos (56 escenarios, 789 pasos).
+- [x] `npm run mutants` en `core/` sigue detectando todos los mutantes.
+
+**Avance (2026-12-04).** Hecho. Kotlin 2.2.0 y Gradle 9.4.1, las mismas versiones que
+Expo SDK 58. La política quedó en `PolicyDefaults.kt` porque el tipo `Policy` vive en
+`Types.kt`. Cinco mutantes manuales del port (deriva, revocación retenida, orden de
+claves del JSON, punto fuera de la curva y fin del bloqueo) hacen fallar entre 1 y 169
+pasos. El CI corre el job `core-kotlin`.
 
 ### Sprint 2 — Aplicación del bloqueo en Android (3 semanas)
 

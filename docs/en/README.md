@@ -122,6 +122,7 @@ Swift and Kotlin ports must reproduce.
 |---|---|
 | Core protocol | Normative v1 draft documented. |
 | `core/` TypeScript | Reference implementation and conformance tests. |
+| `core-kotlin/` | Kotlin/JVM port: passes 100% of the vectors (Sprint 1). |
 | Backend | No personal data, sealed keys, devices and operators authenticated by signature (Sprint 3). |
 | Web/PWA | School enrollment, guardian signatures, and teacher console in progress. |
 | Android client | Expo + Kotlin integration in progress. |
