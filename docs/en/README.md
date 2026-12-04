@@ -127,7 +127,7 @@ Swift and Kotlin ports must reproduce.
 | Web/PWA | School enrollment, guardian signatures, and teacher console in progress. |
 | Android client | Expo + Kotlin integration in progress. |
 | Native iOS module | Pending: `FamilyControls`, `ManagedSettings`, `DeviceActivity`. |
-| Native Android module | Pending: `AccessibilityService` / `DevicePolicyManager`. |
+| Native Android module | Sprint 2: code complete and the APK builds; physical-phone testing pending. |
 | Backend authentication | Devices, guardians, and teachers: done. School administration: pending. |
 | KMS/HSM key management | Required before production. |
 
