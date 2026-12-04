@@ -348,10 +348,17 @@ Acknowledgement reasons are those of `decide()` plus platform reasons:
 
 **Exit criteria.**
 
-- [ ] `zero-pii.test.ts` passes.
-- [ ] Without `AF_ENCRYPTION_KEY` or `AF_PEPPER_KEY` the server does not start.
-- [ ] The WebSocket rejects connections without a signed challenge.
-- [ ] A second phone for the same student is rejected without an in-person QR.
+- [x] `zero-pii.test.ts` passes.
+- [x] Without `AF_ENCRYPTION_KEY` or `AF_PEPPER_KEY` the server does not start.
+- [x] The WebSocket rejects connections without a signed challenge.
+- [x] A second phone for the same student is rejected without an in-person QR.
+
+**Progress (2026-12-04).** Done, with two differences from the table:
+migrations are TypeScript (`src/migrate.ts`) instead of `.sql` files, because
+0002 also seals existing keys; and routes are built from a context
+(`src/app.ts`) instead of singletons, so tests run real servers. School
+administration is still unauthenticated. The mobile app stays incompatible
+until Sprint 2 (it needs `DeviceKey`).
 
 ### Sprint 4 — Core in Swift (2–3 weeks)
 

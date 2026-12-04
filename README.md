@@ -132,17 +132,20 @@ npm run vectors
 cd backend
 npm install
 npm run check
-npm start
+npm run dev
 ```
 
 El backend escucha por defecto en `http://localhost:3000` y crea una base
-SQLite en `./data/aulafoco.db`. Al iniciar una base nueva crea datos de demo:
-la escuela `escuela-demo` y el aula `aula-101`.
+SQLite en `./data/aulafoco.db`. `npm run dev` usa claves de desarrollo fijas y
+crea la escuela `escuela-demo` y el aula `aula-101`. Con datos reales se usa
+`npm start`, que exige `AF_ENCRYPTION_KEY` y `AF_PEPPER_KEY`.
 
 Variables disponibles:
 
 | Variable | Por defecto | Uso |
 |---|---:|---|
+| `AF_ENCRYPTION_KEY` | obligatoria con `npm start` | Sella las claves privadas en la base. |
+| `AF_PEPPER_KEY` | obligatoria con `npm start` | Deriva los seudónimos de los alumnos. |
 | `PORT` | `3000` | Puerto HTTP y WebSocket. |
 | `DB_PATH` | `./data/aulafoco.db` | Ruta de la base SQLite. |
 
@@ -205,13 +208,13 @@ La referencia completa de endpoints está en [`docs/api-backend.md`](docs/api-ba
 |---|---|
 | Protocolo del núcleo | Borrador normativo v1 documentado. |
 | `core/` TypeScript | Implementación de referencia y pruebas de conformidad. |
-| Backend | MVP funcional para desarrollo e integración. |
+| Backend | Sin datos personales, claves selladas, dispositivos y operadores autenticados por firma (Sprint 3). |
 | App del tutor | Implementada en web (PWA) con firmas ES256 (Web Crypto API). |
 | App del docente | Implementada en web (PWA) con control de aula y monitoreo en vivo. |
 | Portal escolar / enrolamiento | Implementado en web (PWA) con generación de QR presencial. |
 | Módulo nativo iOS | Pendiente: `FamilyControls`, `ManagedSettings`, `DeviceActivity`. |
 | Módulo nativo Android | Pendiente: `AccessibilityService` / `DevicePolicyManager`. |
-| Autenticación y autorización del backend | Pendiente antes de producción. |
+| Autenticación del backend | Dispositivos, tutores y docentes: hecho. Administración escolar: pendiente. |
 | Gestión de claves en KMS/HSM | Pendiente antes de producción. |
 
 ## Modelo de seguridad
@@ -224,9 +227,10 @@ El diseño busca que:
 - una revocación del tutor prevalezca sobre la autorización;
 - el bloqueo expire por la sesión o por el fin de la ventana autorizada.
 
-El MVP todavía **no** implementa autenticación de operadores, control de acceso,
-rotación segura de secretos, rate limiting, auditoría inmutable ni cifrado de
-la base en reposo. Estos límites están detallados en
+El backend no guarda datos personales, sella las claves privadas y autentica
+teléfonos, tutores y docentes por firma. Todavía **no** autentica la
+administración escolar ni tiene KMS/HSM, TLS obligatorio ni auditoría
+inmutable. Estos límites están detallados en
 [`docs/seguridad.md`](docs/seguridad.md) y son bloqueantes para un despliegue
 real.
 

@@ -17,16 +17,23 @@ npm run check
 
 ## Run locally
 
+Development, with file watching and fixed development keys (never with real
+data):
+
 ```bash
 cd backend
-npm start
-```
-
-For file-watch development:
-
-```bash
 npm run dev
 ```
+
+With real data, `npm start` requires `AF_ENCRYPTION_KEY` and `AF_PEPPER_KEY`
+(32 bytes each in base64url, different from each other) and refuses to start
+without them:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+See [`backend.md`](backend.md#configuration).
 
 The backend creates the database directory if needed. Do not share one SQLite
 file among independent writer processes without an explicit deployment plan.
@@ -53,9 +60,14 @@ Invoke-RestMethod -Method Post `
 ## Persistence
 
 ```text
+AF_ENCRYPTION_KEY=<43 characters>
+AF_PEPPER_KEY=<43 characters>
 DB_PATH=./data/aulafoco.db
 PORT=3000
 ```
+
+Back up both keys separately from the database: without `AF_ENCRYPTION_KEY`, a
+database backup is useless because the school keys are sealed.
 
 Stop the service or use a consistent SQLite backup before copying the database:
 
@@ -82,12 +94,12 @@ reversible migrations or high availability.
 
 | Symptom | Checks |
 |---|---|
-| Does not start | Node version, `DB_PATH`, directory permissions, port usage. |
+| Does not start | `AF_ENCRYPTION_KEY` and `AF_PEPPER_KEY` (the message says which), Node version, `DB_PATH`, directory permissions, port usage. |
 | `/health` does not respond | Process, `PORT`, firewall, startup logs. |
 | School returns `404` | `schoolId` and `GET /api/schools`. |
 | Token not delivered | Enrollment, WebSocket, student/classroom scope. |
 | Client rejects token | `kid`, pinned key, type, signature, canonical JSON, scope. |
-| Missing acknowledgement | Connection, `/api/acks` payload, device state. |
+| Missing acknowledgement | WebSocket close code (`4001` key not enrolled, `4002` message outside the schema, `4003` challenge not answered) and device state. |
 
 ## Minimum observability
 

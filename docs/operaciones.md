@@ -28,16 +28,22 @@ npm run check
 
 ## Ejecutar localmente
 
+Desarrollo, con reinicio al cambiar archivos y claves de desarrollo fijas
+(nunca con datos reales):
+
 ```bash
 cd backend
-npm start
-```
-
-Desarrollo con reinicio al cambiar archivos:
-
-```bash
 npm run dev
 ```
+
+Con datos reales, `npm start` exige `AF_ENCRYPTION_KEY` y `AF_PEPPER_KEY`
+(32 bytes en base64url cada una, distintas) y no arranca sin ellas:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+Ver [`backend/README.md`](../backend/README.md#configuración).
 
 El backend crea el directorio de la base si no existe. No compartir el archivo
 SQLite entre procesos de escritura sin una estrategia de despliegue explícita.
@@ -66,9 +72,14 @@ Invoke-RestMethod -Method Post `
 Variables:
 
 ```bash
+AF_ENCRYPTION_KEY=<43 caracteres>
+AF_PEPPER_KEY=<43 caracteres>
 DB_PATH=./data/aulafoco.db
 PORT=3000
 ```
+
+Respaldar las dos claves aparte de la base: sin `AF_ENCRYPTION_KEY`, un
+respaldo de la base no sirve, porque las claves de escuela están selladas.
 
 Antes de respaldar, detener el proceso o usar una copia consistente de SQLite.
 Para un respaldo local simple:
@@ -97,12 +108,12 @@ rollback. El MVP no tiene migraciones reversibles ni alta disponibilidad.
 
 | Síntoma | Comprobaciones |
 |---|---|
-| No arranca | Versión de Node, `DB_PATH`, permisos del directorio y puerto ocupado. |
+| No arranca | `AF_ENCRYPTION_KEY` y `AF_PEPPER_KEY` (el mensaje lo indica), versión de Node, `DB_PATH`, permisos del directorio y puerto ocupado. |
 | `/health` no responde | Proceso activo, `PORT`, firewall local y logs de arranque. |
 | `404` de escuela | Confirmar `schoolId` y revisar `GET /api/schools`. |
 | No llega un token | Dispositivo enrolado, WebSocket conectado y alcance del aula/alumno. |
 | El cliente rechaza un token | Verificar `kid`, clave pública fijada, tipo, firma, JSON canónico y scope. |
-| Acuse ausente | Revisar conexión, payload de `/api/acks` y el estado del dispositivo. |
+| Acuse ausente | Revisar el código de cierre del WebSocket (`4001` clave no enrolada, `4002` mensaje fuera del esquema, `4003` desafío sin responder) y el estado del dispositivo. |
 
 ## Observabilidad mínima recomendada
 

@@ -72,12 +72,13 @@ npm run check
 cd ../backend
 npm install
 npm run check
-npm start
+npm run dev
 ```
 
 The backend listens on `http://localhost:3000` by default and creates
-`./data/aulafoco.db`. A new database is initialized with development data:
-`escuela-demo` and classroom `aula-101`.
+`./data/aulafoco.db`. `npm run dev` uses fixed development keys and creates
+`escuela-demo` and classroom `aula-101`. With real data use `npm start`, which
+requires `AF_ENCRYPTION_KEY` and `AF_PEPPER_KEY`.
 
 Check the service:
 
@@ -121,21 +122,22 @@ Swift and Kotlin ports must reproduce.
 |---|---|
 | Core protocol | Normative v1 draft documented. |
 | `core/` TypeScript | Reference implementation and conformance tests. |
-| Backend | Functional development/integration MVP. |
+| Backend | No personal data, sealed keys, devices and operators authenticated by signature (Sprint 3). |
 | Web/PWA | School enrollment, guardian signatures, and teacher console in progress. |
 | Android client | Expo + Kotlin integration in progress. |
 | Native iOS module | Pending: `FamilyControls`, `ManagedSettings`, `DeviceActivity`. |
 | Native Android module | Pending: `AccessibilityService` / `DevicePolicyManager`. |
-| Backend authentication and authorization | Required before production. |
+| Backend authentication | Devices, guardians, and teachers: done. School administration: pending. |
 | KMS/HSM key management | Required before production. |
 
 ## Security boundary
 
 The core is designed to prevent clock advancement, stale-session replay,
 cross-classroom commands, and blocking without valid guardian authorization.
-The MVP backend does not yet provide operator authentication, RBAC, rate
-limiting, immutable audit logs, or protected key storage. See
-[`security.md`](security.md) before exposing it beyond localhost.
+The backend stores no personal data, seals private keys, and authenticates
+phones, guardians, and teachers by signature. It does not yet authenticate
+school administration, use KMS/HSM, enforce TLS, or keep immutable audit logs.
+See [`security.md`](security.md) before exposing it beyond localhost.
 
 ## Contributing
 

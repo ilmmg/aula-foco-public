@@ -1,114 +1,174 @@
 # Backend API
 
+**Documentation:** [Español](../api-backend.md) · [English](backend-api.md)
+
 Local base URL: `http://localhost:3000`
 
-All responses are JSON. IDs must match
-`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`. Tokens are compact JWS strings.
+All HTTP responses are JSON. IDs must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`.
+Tokens are compact JWS strings carried as opaque values.
 
-> **Security:** the MVP has no authentication. Do not publish administration
-> endpoints to the Internet.
+## Who authenticates, and how
+
+| Actor | Credential | Routes |
+|---|---|---|
+| Student phone | Its own P-256 key pair; answers a signed challenge when opening the WebSocket | `POST /api/enroll`, `/ws` |
+| Guardian | Their registered ES256 key pair; session via signed challenge | `POST /api/grants`, `POST /api/revocations` |
+| Teacher | Their registered ES256 key pair; session via signed challenge | `POST /api/commands`, `GET …/status` |
+| School (administration) | **None in the MVP** | Creating schools, students, classrooms, guardians, teachers, and tickets |
+
+> **Security:** administration endpoints are still unauthenticated. Do not
+> publish them to the Internet: use them only from the school network or behind
+> a proxy with restricted access.
+
+## No personal data
+
+The server stores no names, emails, phone numbers, ID documents, or locations.
+Create requests that include `name`, `email`, `phone`, `dni`, `address`, or
+other personal fields get `400`. Students are identified by a pseudonym
+(`s` + 22 characters); display names live only in the school's, teacher's, or
+guardian's browser, in a local alias file.
 
 ## Health
 
 ### `GET /health`
 
 ```json
-{
-  "ok": true,
-  "timestamp": 1730000000000,
-  "service": "aulafoco-backend"
-}
+{ "ok": true, "timestamp": 1730000000000, "service": "aulafoco-backend" }
 ```
 
 ## Schools
 
 ### `GET /api/schools`
 
-Returns `{ "ok": true, "schools": [{ "id": "...", "name": "..." }] }`.
+```json
+{ "ok": true, "schools": [{ "id": "escuela-demo", "name": "Escuela N° 1 Demo" }] }
+```
 
 ### `POST /api/schools`
 
-Body:
-
-```json
-{ "id": "school-1", "name": "School 1" }
-```
-
-Creates a school and its prototype P-256 key pairs. Existing schools are
-preserved.
+Body: `{ "id": "escuela-1", "name": "Escuela 1" }`. Returns the school and its
+public keys; an existing school is kept. The school name is an institutional
+label, not personal data.
 
 ### `GET /api/schools/:id`
 
-Returns the name, public JWKs, and `schoolKid`/`timeKid`. Private keys are never
-part of the response.
+Returns the name, public JWKs, and `schoolKid`/`timeKid`. Never exposes private
+keys, which are also sealed in the database with `AF_ENCRYPTION_KEY`.
 
-## Enrollment
+## Students and enrollment
+
+### `POST /api/schools/:schoolId/students`
+
+Creates a student from the school's internal ID (file number, roll number):
+
+```json
+{ "internalId": "legajo 1234" }
+```
+
+```json
+{ "ok": true, "studentId": "sY3M_dmjdvIcfcDkr2cbSlg", "deviceEnrolled": false }
+```
+
+`studentId = "s" + base64url(HMAC-SHA256(AF_PEPPER_KEY, schoolId ‖ 0x00 ‖ internalId))`,
+truncated to 22 characters. The internal ID is used to compute it and then
+discarded. Idempotent: the same internal ID yields the same pseudonym.
+
+### `GET /api/schools/:schoolId/students`
+
+```json
+{ "ok": true, "students": [{ "studentId": "s…", "deviceEnrolled": true }] }
+```
+
+### `POST /api/schools/:schoolId/students/:studentId/enrollment-tickets`
+
+Issues a single-use ticket, valid for 15 minutes, for the in-person QR code. It
+invalidates the student's previous unused tickets.
+
+```json
+{
+  "ok": true,
+  "ticket": "<32 base64url characters>",
+  "expiresAt": 1730000900000,
+  "qrData": "{\"v\":1,\"schoolId\":\"escuela-demo\",\"studentId\":\"s…\",\"ticket\":\"…\"}"
+}
+```
 
 ### `POST /api/enroll`
+
+The phone generates its P-256 key pair (in production, non-exportable in
+Android Keystore or the Secure Enclave) and sends the public key with a proof of
+possession:
 
 ```json
 {
   "schoolId": "escuela-demo",
-  "studentId": "student-001",
-  "name": "Test student",
-  "deviceId": "device-001"
+  "studentId": "s…",
+  "ticket": "<from the QR code>",
+  "deviceKey": { "kty": "EC", "crv": "P-256", "x": "…", "y": "…" },
+  "proof": "<ES256 r||s signature, base64url, of af-enroll:v1:<schoolId>:<studentId>:<ticket>>"
 }
 ```
 
-Returns an `Enrollment` object and serialized `qrData` containing the school
-and time-authority public keys. This QR flow is a prototype; production needs
-authenticated in-person enrollment.
+```json
+{
+  "ok": true,
+  "enrollment": {
+    "deviceId": "<RFC 7638 thumbprint of deviceKey>",
+    "studentId": "s…",
+    "schoolId": "escuela-demo",
+    "schoolKey": { "kty": "EC", "crv": "P-256", "x": "…", "y": "…" },
+    "timeKey": { "kty": "EC", "crv": "P-256", "x": "…", "y": "…" }
+  }
+}
+```
 
-## Guardian rosters
+- `deviceId` is the key's thumbprint: identity comes from the key.
+- A student has **one** device. Using a new ticket replaces the previous key,
+  which is revoked, and its WebSocket connection is closed with `4004`.
+- A second phone without a new ticket gets `403`.
+
+| Status | Reason |
+|---:|---|
+| `400` | Missing, invalid, or unsupported fields. |
+| `403` | Invalid proof of possession, or an invalid, expired, or used ticket. |
+| `404` | Unknown school. |
+| `409` | The key is already enrolled for another student. |
+
+## Guardians
 
 ### `POST /api/schools/:schoolId/students/:studentId/guardians`
 
 ```json
-{
-  "gid": "guardian-001",
-  "name": "Test guardian",
-  "status": "active",
-  "publicJwk": { "kty": "EC", "crv": "P-256", "x": "...", "y": "..." }
-}
+{ "gid": "tutor-001", "status": "active", "publicJwk": { "kty": "EC", "crv": "P-256", "x": "…", "y": "…" } }
 ```
 
-Registers or updates a guardian, creates a school-signed
-`af-guardians+jws`, and broadcasts it to the connected student device.
+Registers or updates the guardian, signs a new guardian roster with the school
+key, and pushes it to the connected phone. No name: the `gid` must be opaque.
 
 ### `GET /api/schools/:schoolId/students/:studentId/roster`
 
-Returns `{ "ok": true, "token": "<af-guardians+jws>" }`.
+```json
+{ "ok": true, "token": "<af-guardians+jws>" }
+```
 
 ## Classrooms
 
 ### `GET /api/schools/:schoolId/classrooms`
 
-Lists `{ classroom_id, name, version }`.
+Lists `{ classroom_id, name, version }`. The classroom name is an institutional
+label.
 
 ### `POST /api/schools/:schoolId/classrooms`
 
-```json
-{ "classroomId": "classroom-101", "name": "Grade 5 A" }
-```
+Body: `{ "classroomId": "aula-101", "name": "5to Grado A" }`.
 
 ### `POST /api/schools/:schoolId/classrooms/:classroomId/teachers`
 
-```json
-{
-  "tid": "teacher-001",
-  "name": "Test teacher",
-  "publicJwk": { "kty": "EC", "crv": "P-256", "x": "...", "y": "..." }
-}
-```
+Body: `{ "tid": "docente-001", "publicJwk": { … } }`. No name.
 
 ### `POST /api/schools/:schoolId/classrooms/:classroomId/students`
 
-```json
-{ "studentId": "student-001" }
-```
-
-Teacher and student changes create and broadcast a new
-`af-classroom+jws` roster.
+Body: `{ "studentId": "s…" }`.
 
 ### `GET /api/schools/:schoolId/classrooms/:classroomId/roster`
 
@@ -116,125 +176,178 @@ Returns the latest signed classroom token.
 
 ### `GET /api/schools/:schoolId/classrooms/:classroomId/status`
 
-Returns the latest known acknowledgements for classroom members:
+Requires a session of a **teacher of that classroom** (`Authorization: Bearer …`).
 
 ```json
 {
   "ok": true,
   "acks": [{
-    "student_id": "student-001",
-    "student_name": "Test student",
-    "device_id": "device-001",
-    "locked": 1,
+    "studentId": "s…",
+    "deviceEnrolled": true,
+    "locked": true,
     "reason": "LOCKED",
-    "locked_until": 1730003600000,
+    "lockedUntil": 1730003600000,
     "quality": "synced",
-    "updated_at": 1730000000000
+    "updatedAt": 1730000000000
   }]
 }
 ```
+
+`locked` is `null` until the phone sends its first acknowledgement.
+
+## Guardian and teacher sessions
+
+### `POST /api/auth/challenge`
+
+```json
+{ "ok": true, "challengeId": "…", "nonce": "…", "expiresAt": 1730000060000 }
+```
+
+The challenge is valid for 60 seconds and can be used once.
+
+### `POST /api/auth/login`
+
+```json
+{
+  "challengeId": "…",
+  "role": "guardian",
+  "schoolId": "escuela-demo",
+  "scopeId": "<studentId for a guardian, classroomId for a teacher>",
+  "subjectId": "<gid or tid>",
+  "sig": "<ES256 r||s signature of af-operator-auth:v1:<nonce>:<role>:<schoolId>:<scopeId>:<subjectId>>"
+}
+```
+
+```json
+{ "ok": true, "token": "<43 characters>", "expiresAt": 1730043200000 }
+```
+
+The signature is verified with the guardian's or teacher's registered key. An
+unknown operator and a bad signature get the same `403 Credenciales inválidas`.
+Sessions last 12 hours, are bound to role, school, scope, and subject, and the
+server stores only the token's hash.
 
 ## Time
 
 ### `POST /api/time-sync`
 
 ```json
-{ "schoolId": "escuela-demo", "nonce": "nonce-16-characters" }
+{ "schoolId": "escuela-demo", "nonce": "nonce-16-caracteres" }
 ```
 
-`nonce` is optional but must follow the protocol's 16–128 character rule.
-Response:
+`schoolId` is required. `nonce` is optional but must be 16 to 128 characters
+allowed by the protocol. Response:
 
 ```json
 { "ok": true, "token": "<af-time+jws>", "t": 1730000000000 }
 ```
 
-The client must verify the token using the enrollment-pinned `timeKey` and
-must not trust an unsigned `t`.
+The client verifies the JWS with the pinned time key and never trusts the
+unsigned `t`.
 
 ## Signed-message relay
 
-Each endpoint accepts `{ "token": "..." }`, parses the compact JWS, stores it,
-and broadcasts it:
+These take `{ "token": "…" }` and a session of the stated role. Before storing
+and pushing, the relay checks that:
 
-| Endpoint | Expected type | Delivery scope |
-|---|---|---|
-| `POST /api/grants` | `af-grant+jws` | Student from `schoolId`/`studentId`. |
-| `POST /api/revocations` | `af-revoke+jws` | Student from `schoolId`/`studentId`. |
-| `POST /api/commands` | `af-cmd+jws` | Students in `classroomId`. |
+1. the token is a valid JWS of the expected type and its payload passes the
+   core schema;
+2. the token's issuer (`gid` or `tid`, school, and scope) matches the session;
+3. the signature matches that guardian's or teacher's registered key.
 
-The relay does not replace `core.ingest`. Devices must reject invalid
-signatures, scope, sequence, session, or policy.
+| Endpoint | Session | Type | Pushed to |
+|---|---|---|---|
+| `POST /api/grants` | Guardian of the student | `af-grant+jws` | The student's phone |
+| `POST /api/revocations` | Guardian of the student | `af-revoke+jws` | The student's phone |
+| `POST /api/commands` | Teacher of the classroom | `af-cmd+jws` | The classroom's phones |
 
-## Acknowledgements
-
-### `POST /api/acks`
-
-```json
-{
-  "deviceId": "device-001",
-  "studentId": "student-001",
-  "locked": true,
-  "reason": "LOCKED",
-  "lockedUntil": 1730003600000,
-  "quality": "synced"
-}
-```
-
-The backend keeps the latest acknowledgement per device.
+The relay does not replace final validation by `core.ingest` on the phone:
+sequences, windows, sessions, and the clock are decided by the device.
 
 ## WebSocket
 
-Connect with:
-
 ```text
-ws://localhost:3000/ws?deviceId=device-001
+ws://localhost:3000/ws
 ```
 
-The device must be enrolled. Close codes:
+No URL parameters: a `deviceId` in the URL no longer identifies anything.
+
+### Opening
+
+1. The server sends `{ "type": "challenge", "v": 1, "nonce": "…" }`.
+2. Within 10 seconds, the phone answers:
+
+   ```json
+   { "type": "auth", "deviceId": "<its key thumbprint>", "sig": "<ES256 r||s signature of af-ws-auth:v1:<nonce>>" }
+   ```
+
+3. If the signature matches an enrolled key, the server sends the initial sync.
+   A new connection for the same student closes the previous one with `4005`.
+
+### Closed schema
+
+| Direction | Messages |
+|---|---|
+| Server → phone | `challenge`, `sync { tokens }`, `token { token }`, `pong { t }` |
+| Phone → server | `auth { deviceId, sig }`, `ack { locked, reason, lockedUntil, quality }`, `ping` |
+
+Each phone message is JSON text of at most 1 KB with exactly the keys of its
+type:
+
+```json
+{ "type": "ack", "locked": true, "reason": "LOCKED", "lockedUntil": 1730003600000, "quality": "synced" }
+```
+
+- `reason`: the `decide()` reasons (`LOCKED`, `NO_TRUSTED_TIME`, `NO_SESSION`,
+  `SESSION_PENDING`, `SESSION_EXPIRED`, `NO_GUARDIAN_ROSTER`,
+  `NO_AUTHORIZATION`, `REVOKED_BY_GUARDIAN`, `OUTSIDE_AUTHORIZED_WINDOW`) or the
+  platform ones (`ACCESSIBILITY_OFF`, `PLATFORM_AUTH_REVOKED`,
+  `PROTECTION_DISABLED`).
+- `quality`: `synced`, `lower-bound`, `wall-corroborated`, `degraded`, or `none`.
+- `locked` is `true` if and only if `reason` is `LOCKED`, and only then is
+  `lockedUntil` an integer; otherwise it is `null`.
+- The acknowledgement carries no `studentId` or `deviceId`: identity comes from
+  the authenticated key.
+
+There are no free-form fields. The channel cannot carry screenshots,
+keystrokes, files, or any other student data.
+
+### Close codes
 
 | Code | Reason |
 |---:|---|
-| `4000` | Missing `deviceId`. |
-| `4001` | Device is not enrolled. |
+| `1009` | Message over 4 KB (transport cut-off). |
+| `4001` | Bad challenge signature or key not enrolled. |
+| `4002` | Message outside the schema: binary, over 1 KB, invalid JSON, extra key, value outside the set, or any message before `auth`. |
+| `4003` | Challenge not answered in time. |
+| `4004` | The device key was revoked by a re-enrollment. |
+| `4005` | Replaced by another connection of the same device. |
+| `4008` | Too many connections from the IP or too many messages. |
 
-Server messages:
+## Rate limits
 
-```json
-{ "type": "sync", "tokens": ["<jws>", "<jws>"] }
-```
+In-memory token buckets (single process). Exceeding a limit returns `429` with
+`Retry-After`.
 
-```json
-{ "type": "token", "token": "<jws>" }
-```
+| Scope | Burst | Refill |
+|---|---:|---:|
+| `/api/*` per IP | 120 | 2 per second |
+| `/api/auth/*` per IP | 20 | 1 every 5 s |
+| `/api/enroll` per IP | 10 | 1 every 10 s |
+| Relay per guardian or teacher | 30 | 1 every 2 s |
+| WebSocket connections per IP | 20 | 1 every 2 s |
+| Messages per WebSocket connection | 20 | 1 per second |
 
-Client messages:
-
-```json
-{
-  "type": "ack",
-  "locked": false,
-  "reason": "NO_SESSION",
-  "lockedUntil": null,
-  "quality": "synced"
-}
-```
-
-```json
-{ "type": "ping" }
-```
-
-The server replies with `{ "type": "pong", "t": 1730000000000 }`.
-`deviceId` currently associates a connection but does not authenticate it.
+The IP is the TCP peer's: behind a proxy, every client shares the proxy's IP
+until a trusted header is configured.
 
 ## Errors
-
-Errors use:
 
 ```json
 { "ok": false, "error": "human-readable description" }
 ```
 
-Typical statuses are `400` for invalid input, `404` for missing resources, and
-`500` for unhandled failures. A stable machine-readable error catalog is still
-needed before external clients are published.
+Common codes: `400` invalid input or personal data, `401` no session, `403`
+invalid session, signature, or ticket, `404` missing resource, `409` conflict,
+`429` rate limited. The API does not yet have a stable machine-readable error
+catalogue; define one before publishing external clients.
