@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const PACKAGES = ['core', 'backend', 'web', 'android'];
+const PACKAGES = ['core', 'backend', 'web', 'mobile'];
 
 // Licencias compatibles con distribuir Aula Foco bajo Apache-2.0.
 const ALLOWED = new Map([

@@ -41,8 +41,13 @@ jobs:
       - name: Instalar dependencias
         run: npm run install:all
       # Licencias, typecheck, tests y mutantes del núcleo, typecheck del backend,
-      # build de web y typecheck de android.
+      # build de web y typecheck de mobile.
       - name: npm run check
         run: npm run check
-      - name: Tests de backend y android
-        run: npm run test:backend && npm run test:android
+      - name: Tests de backend y mobile
+        run: npm run test:backend && npm run test:mobile
+      # Criterio del Sprint 0: el proyecto Android nativo se genera sin errores
+      # desde app.json y los config plugins.
+      - name: Prebuild Android (Expo)
+        working-directory: mobile
+        run: npx expo prebuild --platform android --clean --no-install

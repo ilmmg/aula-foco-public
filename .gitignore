@@ -5,3 +5,8 @@ dist/
 data/
 *.db
 *.sqlite
+
+# Proyectos nativos generados por `expo prebuild` (se regeneran desde app.json y los config plugins)
+mobile/android/
+mobile/ios/
+mobile/.expo/

@@ -65,7 +65,7 @@ no es necesaria para reevaluar una decisión ya recibida.
 | [`core/`](core) | Núcleo portable de decisión: JWS, JSON canónico, reloj confiable, autorizaciones, sesiones y decisión de bloqueo. |
 | [`backend/`](backend) | Servicio Node.js para escuelas: SQLite, emisión de hora, enrolamiento, padrones, relay, WebSocket y acuses. |
 | [`web/`](web) | Aplicación Web (PWA): administración escolar (enrolamiento QR), firmas ES256 de tutores y consola docente. |
-| [`android/`](android) | Aplicación Android del alumno (Expo + Kotlin): puente directo con @aulafoco/core, overlay y pantalla de bloqueo. |
+| [`mobile/`](mobile) | Aplicación móvil del alumno (Expo + Kotlin; iOS en el Sprint 5): puente directo con @aulafoco/core, overlay y pantalla de bloqueo. |
 | [`docs/protocolo-nucleo.md`](docs/protocolo-nucleo.md) | Especificación normativa del comportamiento que deben replicar todas las plataformas. |
 | [`docs/arquitectura.md`](docs/arquitectura.md) | Componentes, flujos de datos, límites y decisiones de diseño. |
 | [`docs/api-backend.md`](docs/api-backend.md) | Referencia de endpoints HTTP y del protocolo WebSocket. |
@@ -161,9 +161,9 @@ La referencia completa de endpoints está en [`docs/api-backend.md`](docs/api-ba
 | Comando | Resultado |
 |---|---|
 | `npm run install:all` | `npm ci` en los cuatro paquetes. |
-| `npm run check` | Licencias, check de `core`, typecheck de `backend`, build de `web` y typecheck de `android`. Es lo mismo que corre el CI. |
+| `npm run check` | Licencias, check de `core`, typecheck de `backend`, build de `web` y typecheck de `mobile`. Es lo mismo que corre el CI. |
 | `npm run licenses` | Verifica que Aula Foco sea Apache-2.0 y que todas las dependencias tengan licencias compatibles. |
-| `npm test` | Pruebas de `core`, `backend` y `android`. |
+| `npm test` | Pruebas de `core`, `backend` y `mobile`. |
 
 ### `core`
 

@@ -52,7 +52,7 @@ it is not required to reevaluate a decision that has already been received.
 | [`core/`](../../core) | Portable decision engine: JWS, canonical JSON, trusted clock, authorizations, sessions, and lock decisions. |
 | [`backend/`](../../backend) | Node.js service for schools: SQLite, time attestation, enrollment, rosters, relay, WebSocket, and acknowledgements. |
 | [`web/`](../../web) | Web/PWA school administration, guardian signing, and teacher console. |
-| [`android/`](../../android) | Student Android application and native enforcement bridge. |
+| [`mobile/`](../../mobile) | Student mobile application (Expo + Kotlin; iOS in Sprint 5) and native enforcement bridge. |
 | [`protocol-core.md`](protocol-core.md) | Normative protocol specification. |
 | [`architecture.md`](architecture.md) | Components, data flows, boundaries, and design decisions. |
 | [`backend-api.md`](backend-api.md) | HTTP and WebSocket API reference. |

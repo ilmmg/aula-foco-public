@@ -49,10 +49,10 @@ Tres hallazgos cambian el orden del trabajo:
 | Componente | Estado actual | Consecuencia |
 |---|---|---|
 | `core/` | Referencia TypeScript completa: 56 escenarios, 789 pasos, mutantes. Usa `node:crypto` | No corre en React Native. Se porta en lugar de empaquetarlo |
-| [`android/src/engine-bridge.ts`](../android/src/engine-bridge.ts) | Importa `core` directo; estado solo en memoria; nonce con `Math.random`; `autoTime` cae a `true` si falta; `Env` de respaldo con `performance.now()` | Incumple §6.4 (nonce ≥ 128 bits de un generador criptográfico) y §11 (escritor único, persistencia atómica). Se reemplaza |
-| `android/modules/*` | Kotlin sin `expo-module.config.json`, `build.gradle` ni `ReactPackage` | Los módulos no se compilan ni se registran |
-| [`AulaFocoAccessibilityService.kt`](../android/modules/accessibility/android/src/main/java/com/aulafoco/accessibility/AulaFocoAccessibilityService.kt) | `isDeviceLocked` nunca pasa a `true`; exime cualquier paquete cuyo nombre contenga `phone` o `dialer` | El servicio nunca actúa, y sería fácil de evadir (`com.x.phonegame`) |
-| [`LockOverlayModule.kt`](../android/modules/lock-overlay/android/src/main/java/com/aulafoco/overlay/LockOverlayModule.kt) | `TYPE_APPLICATION_OVERLAY` atado a `currentActivity` | Sin actividad en primer plano no hay overlay; §11 pide `TYPE_ACCESSIBILITY_OVERLAY` |
+| [`mobile/src/engine-bridge.ts`](../mobile/src/engine-bridge.ts) | Importa `core` directo; estado solo en memoria; nonce con `Math.random`; `autoTime` cae a `true` si falta; `Env` de respaldo con `performance.now()` | Incumple §6.4 (nonce ≥ 128 bits de un generador criptográfico) y §11 (escritor único, persistencia atómica). Se reemplaza |
+| `mobile/modules/*` | Kotlin sin `expo-module.config.json`, `build.gradle` ni `ReactPackage` | Los módulos no se compilan ni se registran |
+| [`AulaFocoAccessibilityService.kt`](../mobile/modules/accessibility/android/src/main/java/com/aulafoco/accessibility/AulaFocoAccessibilityService.kt) | `isDeviceLocked` nunca pasa a `true`; exime cualquier paquete cuyo nombre contenga `phone` o `dialer` | El servicio nunca actúa, y sería fácil de evadir (`com.x.phonegame`) |
+| [`LockOverlayModule.kt`](../mobile/modules/lock-overlay/android/src/main/java/com/aulafoco/overlay/LockOverlayModule.kt) | `TYPE_APPLICATION_OVERLAY` atado a `currentActivity` | Sin actividad en primer plano no hay overlay; §11 pide `TYPE_ACCESSIBILITY_OVERLAY` |
 | [`backend/src/db.ts`](../backend/src/db.ts) | Columna `name` en alumnos, tutores y docentes; claves privadas en texto plano | Contradice "IDs seudónimos opacos" (§4.2) y la checklist de [seguridad](seguridad.md) |
 | [`backend/src/ws.ts`](../backend/src/ws.ts) | Identifica al dispositivo por `deviceId` en la URL; el acuse acepta campos libres | Quien conozca un `deviceId` puede leer los tokens de ese alumno y falsificar sus acuses |
 | iOS | No existe | Sprints 4 y 5 |
@@ -190,7 +190,8 @@ hacerse en paralelo.
 **Objetivo.** Dejar listo lo que bloquea a los demás sprints: entitlement de
 Apple, licencia, Expo 58 y CI.
 
-**Avance (2026-12-04).** Licencia (D2) y CI hechos. El pedido del entitlement
+**Avance (2026-12-04).** Licencia (D2), CI, `android/` → `mobile/` (D1) y Expo 58
+(RN 0.88.1, React 19.3, TypeScript 6) hechos. El pedido del entitlement
 de Apple se **posterga** hasta tener Android funcionando (después del S2): se
 prioriza Android y el MVP no incluye iOS.
 
@@ -220,7 +221,7 @@ npx expo-doctor
 **Criterio de salida.**
 
 - [ ] Entitlement pedido y App Group creado. *Postergado: se pide al cerrar el S2.*
-- [ ] `npx expo prebuild --clean` genera Android e iOS sin errores.
+- [x] `npx expo prebuild --clean` genera Android sin errores (lo verifica el CI). iOS, cuando se retome.
 - [x] CI en verde para `core`, `backend`, `web` y `android`, con verificación de licencias.
 
 ### Sprint 1 — Núcleo en Kotlin (2–3 semanas)

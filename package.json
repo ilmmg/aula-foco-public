@@ -5,15 +5,15 @@
   "private": true,
   "description": "Aula Foco: Sistema de control parental educativo no invasivo con protocolo de dos llaves",
   "scripts": {
-    "test": "npm run test:core && npm run test:backend && npm run test:android",
+    "test": "npm run test:core && npm run test:backend && npm run test:mobile",
     "test:core": "npm --prefix core test",
     "test:backend": "npm --prefix backend test",
-    "test:android": "npm --prefix android test",
-    "check": "npm run licenses && npm --prefix core run check && npm --prefix backend run check && npm --prefix web run build && npm --prefix android run typecheck",
+    "test:mobile": "npm --prefix mobile test",
+    "check": "npm run licenses && npm --prefix core run check && npm --prefix backend run check && npm --prefix web run build && npm --prefix mobile run typecheck",
     "licenses": "node scripts/check-licenses.mjs",
-    "install:all": "npm --prefix core ci && npm --prefix backend ci && npm --prefix web ci && npm --prefix android ci",
+    "install:all": "npm --prefix core ci && npm --prefix backend ci && npm --prefix web ci && npm --prefix mobile ci",
     "dev:backend": "npm --prefix backend run dev",
     "dev:web": "npm --prefix web run dev",
-    "dev:android": "npm --prefix android run start"
+    "dev:mobile": "npm --prefix mobile run start"
   }
 }
