@@ -234,5 +234,6 @@ real.
 
 ## Licencia
 
-Este repositorio todavía no declara una licencia de código abierto. No asumir
-permisos de redistribución hasta que se agregue un archivo `LICENSE`.
+Aula Foco se distribuye bajo la [Licencia Apache 2.0](LICENSE). Ver también
+[`NOTICE`](NOTICE) y [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), donde
+se registra todo código de terceros copiado al repositorio.

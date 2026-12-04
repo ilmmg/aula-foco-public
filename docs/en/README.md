@@ -148,5 +148,6 @@ limiting, immutable audit logs, or protected key storage. See
 
 ## License
 
-The repository does not currently declare an open-source license. Do not assume
-redistribution rights until a `LICENSE` file is added.
+Aula Foco is distributed under the [Apache License 2.0](../../LICENSE). See also
+[`NOTICE`](../../NOTICE) and [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md),
+which records any third-party code copied into the repository.

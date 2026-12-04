@@ -59,8 +59,8 @@ Three findings change the order of work:
 
 ## 3. Verdict per repository
 
-**License rule.** Aula Foco does not declare a license yet (decision D2). Until
-it does:
+**License rule.** Aula Foco is distributed under Apache-2.0 (decision D2, made
+on 2026-12-04). Therefore:
 
 - **MIT / Apache-2.0:** code may be reused, keeping the notice in
   `THIRD_PARTY_NOTICES.md`.
@@ -514,7 +514,7 @@ flowchart LR
 | ID | Decision | Recommendation |
 |---|---|---|
 | D1 | Rename `android/` → `mobile/` | Yes, in Sprint 0, before adding iOS |
-| D2 | Aula Foco license | Decide it before reusing `expo-app-blocker` code; it determines what can be taken from AGPL/GPL repos |
+| D2 | Aula Foco license | **Decided (2026-12-04): Apache-2.0.** See [`LICENSE`](../../LICENSE) and [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md). Only patterns are taken from AGPL/GPL repos |
 | D3 | iOS authorization mode | `.child` with Family Sharing: the guardian approves from their device and the student cannot remove the app. `.individual` as a fallback, with revocation detection |
 | D4 | Immediate iOS commands with the app closed | Silent APNs push, or limit to scheduled locks with `nbf` |
 | D5 | Android distribution | Play Store (no "restricted settings" step, but subject to the `AccessibilityService` policy) or direct install (with that step) |
