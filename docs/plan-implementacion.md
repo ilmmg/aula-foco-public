@@ -190,6 +190,10 @@ hacerse en paralelo.
 **Objetivo.** Dejar listo lo que bloquea a los demás sprints: entitlement de
 Apple, licencia, Expo 58 y CI.
 
+**Avance (2026-12-04).** Licencia (D2) y CI hechos. El pedido del entitlement
+de Apple se **posterga** hasta tener Android funcionando (después del S2): se
+prioriza Android y el MVP no incluye iOS.
+
 | Archivo / tarea | Acción | Para qué |
 |---|---|---|
 | Portal de Apple Developer | Pedir *Family Controls (Distribution)* para `com.aulafoco.student` y cada extensión: `.DeviceActivityMonitor`, `.ShieldConfiguration`, `.ShieldAction`. Crear el App Group `group.com.aulafoco.student` | Ruta crítica del Sprint 5 |
@@ -215,9 +219,9 @@ npx expo-doctor
 
 **Criterio de salida.**
 
-- [ ] Entitlement pedido y App Group creado.
+- [ ] Entitlement pedido y App Group creado. *Postergado: se pide al cerrar el S2.*
 - [ ] `npx expo prebuild --clean` genera Android e iOS sin errores.
-- [ ] CI en verde para `core`, `backend` y `web`.
+- [x] CI en verde para `core`, `backend`, `web` y `android`, con verificación de licencias.
 
 ### Sprint 1 — Núcleo en Kotlin (2–3 semanas)
 
@@ -507,6 +511,10 @@ flowchart LR
 
 - **Una persona:** 17 a 20 semanas, en el orden S0 → S1 → S3 → S2 → S4 → S5 →
   S6 → S7.
+- **Decisión del 2026-12-04: Android primero.** El MVP es Android con
+  instalación directa (D5). El entitlement de Apple se pide al cerrar el S2;
+  como Apple tarda semanas en aprobarlo, el S5 empieza como mínimo ese tiempo
+  después. El S4 (núcleo en Swift) no lo necesita y puede avanzar antes.
 - **Dos personas:** 11 a 13 semanas. Persona A: S1 → S2. Persona B: S3 → S4 →
   S5. Juntas: S6 y S7.
 - El protocolo del desafío del Sprint 3 se define al comienzo, para que los
@@ -520,14 +528,16 @@ flowchart LR
 | D2 | Licencia de Aula Foco | **Decidida (2026-12-04): Apache-2.0.** Ver [`LICENSE`](../LICENSE) y [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md). De repos AGPL/GPL solo se toman patrones |
 | D3 | Modo de autorización iOS | `.child` con Compartir en familia: el tutor aprueba desde su dispositivo y el alumno no puede quitar la app. `.individual` como alternativa, con detección de revocación |
 | D4 | Órdenes inmediatas en iOS con la app cerrada | Push silenciosa por APNs, o limitarse a bloqueos planificados con `nbf` |
-| D5 | Distribución Android | Play Store (sin el paso de "ajustes restringidos", pero sujeto a la política de `AccessibilityService`) o instalación directa (con ese paso) |
+| D5 | Distribución Android | **Decidida (2026-12-04): instalación directa (APK) para el MVP.** El onboarding incluye el paso de "Permitir ajustes restringidos" (Android 13+); hace falta una clave de firma propia guardada fuera del repo y un canal de descarga y actualización. Play Store se reevalúa después del piloto |
 | D6 | QR dinámico de asistencia | No incorporarlo: agrega un dato de presencia que hoy no se recolecta |
 
 ## 10. Riesgos
 
 | Riesgo | Mitigación |
 |---|---|
-| Google Play restringe `AccessibilityService` fuera de usos de accesibilidad | Declaración en Play Console, aviso destacado en el onboarding y plan B de instalación directa (D5) |
+| Google Play restringe `AccessibilityService` fuera de usos de accesibilidad | No afecta al MVP: se distribuye por instalación directa (D5). Si después se publica en Play: declaración en Play Console y aviso destacado en el onboarding |
+| Verificación obligatoria de desarrolladores de Google para apps instaladas fuera de Play (anunciada para 2026–2027, con despliegue por país) | Antes del piloto, confirmar si ya rige en Argentina y, si rige, registrar la identidad de desarrollador y el nombre de paquete. Sin eso, los teléfonos certificados podrían rechazar el APK |
+| Play Protect puede advertir o frenar un APK que pide accesibilidad | Firmar siempre con la misma clave, explicar la advertencia en el onboarding y probarlo en los teléfonos del piloto |
 | El modo de Protección Avanzada de Android 16 puede desactivar servicios de accesibilidad que no son herramientas de accesibilidad | Detectarlo y reportar `ACCESSIBILITY_OFF`; documentarlo para las familias |
 | Fabricantes que cierran servicios en segundo plano (Xiaomi, Samsung, …) | Paso 3 del onboarding y pruebas en esos equipos (Sprint 2) |
 | `DeviceActivity` exige tramos de al menos 15 min | Las sesiones más cortas solo se aplican con la app abierta; el docente lo ve en el acuse |
