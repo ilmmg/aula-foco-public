@@ -122,7 +122,8 @@ function prepare(mutant: Mutant | null): string {
   writeFileSync(join(dir, 'run.ts'), RUNNER);
   if (mutant !== null) {
     const file = join(dir, 'src', mutant.file);
-    const text = readFileSync(file, 'utf8');
+    // Con core.autocrlf=true (Windows) la copia trae CRLF; los textos de los mutantes usan \n.
+    const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
     const count = text.split(mutant.from).length - 1;
     if (count !== 1) throw new Error(`mutante "${mutant.name}": el texto aparece ${count} veces en ${mutant.file}`);
     writeFileSync(file, text.replace(mutant.from, mutant.to));
