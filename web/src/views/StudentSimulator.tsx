@@ -1,9 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { getOrCreateStoredKey, signText, type EcPublicJwk } from '../crypto.ts';
+import { api, demoStudentId } from '../api.ts';
 import { Smartphone, Shield, Lock, Unlock, Wifi, WifiOff, PhoneCall, AlertTriangle, RefreshCw } from 'lucide-react';
 
+// Un enrolamiento en curso por alumno: en desarrollo React ejecuta los efectos dos veces, y un
+// segundo ticket invalidaría al primero.
+const enrollInFlight = new Map<string, Promise<void>>();
+
 export function StudentSimulator({ schoolId }: { schoolId: string }) {
-  const [deviceId] = useState('celular-alumno-1');
-  const [studentId] = useState('alumno-1');
+  const [deviceId, setDeviceId] = useState('');
+  const [studentId, setStudentId] = useState('');
   const [isConnected, setIsConnected] = useState(false);
   const [isAirplaneMode, setIsAirplaneMode] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -16,6 +22,9 @@ export function StudentSimulator({ schoolId }: { schoolId: string }) {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
+  // Estado de las dos llaves para el manejador del WebSocket: el estado de React que ese manejador
+  // ve es el del render en que se conectó, así que se lee de una referencia siempre actual.
+  const keysRef = useRef<{ grant: boolean; lock: boolean; until: number | null }>({ grant: false, lock: false, until: null });
 
   // Auto-enrolar y conectar al iniciar
   useEffect(() => {
@@ -50,16 +59,43 @@ export function StudentSimulator({ schoolId }: { schoolId: string }) {
     return () => clearInterval(timer);
   }, [locked, lockedUntil]);
 
+  function ensureEnrolled(sid: string, device: { keyPair: CryptoKeyPair; publicJwk: EcPublicJwk; kid: string }) {
+    const key = `${schoolId}:${sid}:${device.kid}`;
+    let pending = enrollInFlight.get(key);
+    if (!pending) {
+      pending = enrollOnce(sid, device).finally(() => enrollInFlight.delete(key));
+      enrollInFlight.set(key, pending);
+    }
+    return pending;
+  }
+
+  async function enrollOnce(sid: string, device: { keyPair: CryptoKeyPair; publicJwk: EcPublicJwk; kid: string }) {
+    const flag = `af_sim_enrolled_${schoolId}_${sid}`;
+    if (localStorage.getItem(flag) === device.kid) return;
+    // Demo: el simulador pide su propio QR. Un teléfono real escanea el que muestra la escuela.
+    const ticket = await api(`/schools/${schoolId}/students/${sid}/enrollment-tickets`, { body: {} });
+    if (!ticket.data.ok) throw new Error(ticket.data.error);
+    const proof = await signText(device.keyPair.privateKey, `af-enroll:v1:${schoolId}:${sid}:${ticket.data.ticket}`);
+    const enrolled = await api('/enroll', {
+      body: { schoolId, studentId: sid, ticket: ticket.data.ticket, deviceKey: device.publicJwk, proof },
+    });
+    if (!enrolled.data.ok) throw new Error(enrolled.data.error);
+    localStorage.setItem(flag, device.kid);
+  }
+
   async function initSimulator() {
-    // 1. Enrolar si no existe
+    // 1. Alumno de demo y clave del "teléfono" (en la app real, en Android Keystore)
+    let sid: string;
+    let device: { keyPair: CryptoKeyPair; publicJwk: EcPublicJwk; kid: string };
     try {
-      await fetch('/api/enroll', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ schoolId, studentId, deviceId, name: 'Juan Pérez' }),
-      });
+      sid = await demoStudentId(schoolId);
+      setStudentId(sid);
+      device = await getOrCreateStoredKey('simulador-telefono');
+      setDeviceId(device.kid);
+      await ensureEnrolled(sid, device);
     } catch (e) {
       console.warn('Error enrolando en simulador:', e);
+      return;
     }
 
     if (isAirplaneMode) {
@@ -71,26 +107,24 @@ export function StudentSimulator({ schoolId }: { schoolId: string }) {
       return;
     }
 
-    // 2. Conectar WebSocket
+    // 2. WebSocket: la identidad sale de la clave, respondiendo el desafío del servidor
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws?deviceId=${deviceId}`;
-    const ws = new WebSocket(wsUrl);
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
     wsRef.current = ws;
 
-    ws.onopen = () => {
-      setIsConnected(true);
-      // Solicitar sincronización inicial de hora
-      fetch('/api/time-sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ schoolId, nonce: 'nonce_sim_' + Date.now() }),
-      }).catch(() => {});
-    };
-
-    ws.onmessage = (event) => {
+    ws.onmessage = async (event) => {
       try {
         const msg = JSON.parse(event.data);
-        if (msg.type === 'sync' && Array.isArray(msg.tokens)) {
+        if (msg.type === 'challenge') {
+          const sig = await signText(device.keyPair.privateKey, `af-ws-auth:v1:${msg.nonce}`);
+          ws.send(JSON.stringify({ type: 'auth', deviceId: device.kid, sig }));
+        } else if (msg.type === 'sync' && Array.isArray(msg.tokens)) {
+          setIsConnected(true);
+          fetch('/api/time-sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ schoolId, nonce: 'nonce_sim_' + Date.now() }),
+          }).catch(() => {});
           msg.tokens.forEach(processToken);
         } else if (msg.type === 'token' && typeof msg.token === 'string') {
           processToken(msg.token);
@@ -100,8 +134,10 @@ export function StudentSimulator({ schoolId }: { schoolId: string }) {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       setIsConnected(false);
+      // 4001: la clave ya no está enrolada (base reiniciada o teléfono reemplazado): re-enrolar al reconectar.
+      if (event.code === 4001 || event.code === 4004) localStorage.removeItem(`af_sim_enrolled_${schoolId}_${sid}`);
     };
   }
 
@@ -115,20 +151,26 @@ export function StudentSimulator({ schoolId }: { schoolId: string }) {
       setReceivedTokens((prev) => [token, ...prev.slice(0, 9)]);
 
       if (header.typ === 'af-grant+jws') {
+        keysRef.current.grant = true;
         setHasTutorGrant(true);
-        evaluateTwoKeys(true, hasTeacherLock, payload.exp ?? lockedUntil);
+        evaluateTwoKeys(true, keysRef.current.lock, keysRef.current.until);
       } else if (header.typ === 'af-revoke+jws') {
+        keysRef.current.grant = false;
         setHasTutorGrant(false);
         setLocked(false);
         setReason('REVOKED_BY_GUARDIAN');
         sendAck(false, 'REVOKED_BY_GUARDIAN', null);
       } else if (header.typ === 'af-cmd+jws') {
         if (payload.action === 'lock') {
+          keysRef.current.lock = true;
+          keysRef.current.until = payload.exp;
           setHasTeacherLock(true);
           setActiveSessionId(payload.sessionId);
           setLockedUntil(payload.exp);
-          evaluateTwoKeys(hasTutorGrant, true, payload.exp);
+          evaluateTwoKeys(keysRef.current.grant, true, payload.exp);
         } else if (payload.action === 'unlock') {
+          keysRef.current.lock = false;
+          keysRef.current.until = null;
           setHasTeacherLock(false);
           setActiveSessionId(null);
           setLocked(false);
@@ -161,23 +203,12 @@ export function StudentSimulator({ schoolId }: { schoolId: string }) {
   }
 
   function sendAck(isLocked: boolean, currentReason: string, until: number | null) {
-    const payload = {
-      deviceId,
-      studentId,
-      locked: isLocked,
-      reason: currentReason,
-      lockedUntil: until,
-      quality: 'synced',
-    };
-
+    // Esquema cerrado: bloqueado si y solo si LOCKED, y solo entonces lleva hora de fin. Sin studentId
+    // ni deviceId: el servidor sabe quién es por la clave con que se autenticó la conexión.
+    if (isLocked && until === null) return;
+    const ack = { type: 'ack', locked: isLocked, reason: currentReason, lockedUntil: isLocked ? until : null, quality: 'synced' };
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'ack', ...payload }));
-    } else {
-      fetch('/api/acks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => {});
+      wsRef.current.send(JSON.stringify(ack));
     }
   }
 
@@ -191,7 +222,7 @@ export function StudentSimulator({ schoolId }: { schoolId: string }) {
             <h2 className="font-bold text-slate-800">Simulador de Teléfono Alumno en Vivo</h2>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Dispositivo: <span className="font-mono text-slate-700">{deviceId}</span> &middot; Alumno: <span className="font-mono text-slate-700">{studentId}</span>
+            Dispositivo (huella de su clave): <span className="font-mono text-slate-700">{deviceId ? deviceId.slice(0, 12) + "…" : "—"}</span> &middot; Alumno: <span className="font-mono text-slate-700">{studentId}</span>
           </p>
         </div>
 

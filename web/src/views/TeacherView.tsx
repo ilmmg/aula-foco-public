@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, Unlock, Users, Key, AlertCircle, CheckCircle2, Shield, RefreshCw } from 'lucide-react';
 import { getOrCreateStoredKey, signJwsInBrowser, type EcPublicJwk } from '../crypto.ts';
+import { api, operatorSession } from '../api.ts';
+import { aliasOf } from '../aliases.ts';
 
 export function TeacherView({ schoolId }: { schoolId: string }) {
   const [tid, setTid] = useState('docente-carlos');
-  const [teacherName, setTeacherName] = useState('Prof. Carlos');
   const [classroomId, setClassroomId] = useState('aula-101');
   const [keyInfo, setKeyInfo] = useState<{ keyPair: CryptoKeyPair; publicJwk: EcPublicJwk; kid: string } | null>(null);
 
@@ -12,16 +13,28 @@ export function TeacherView({ schoolId }: { schoolId: string }) {
   const [studentsStatus, setStudentsStatus] = useState<any[]>([]);
   const [msg, setMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [lastCmdToken, setLastCmdToken] = useState<string | null>(null);
+  // Se consulta el estado solo con una sesión válida: sin ella, cada consulta intentaría iniciar
+  // sesión y agotaría el límite de /api/auth. Se reactiva al vincular la clave al aula.
+  const [polling, setPolling] = useState(true);
 
   useEffect(() => {
     initKey();
   }, [tid]);
 
   useEffect(() => {
+    setPolling(true);
+  }, [schoolId, classroomId, tid]);
+
+  useEffect(() => {
+    if (!keyInfo || !polling) return;
     fetchClassroomStatus();
     const interval = setInterval(fetchClassroomStatus, 2000);
     return () => clearInterval(interval);
-  }, [schoolId, classroomId]);
+  }, [schoolId, classroomId, keyInfo, polling]);
+
+  function session() {
+    return operatorSession('teacher', schoolId, classroomId, tid, keyInfo!.keyPair.privateKey);
+  }
 
   async function initKey() {
     try {
@@ -36,18 +49,13 @@ export function TeacherView({ schoolId }: { schoolId: string }) {
     if (!keyInfo) return;
     setMsg(null);
     try {
-      const res = await fetch(`/api/schools/${schoolId}/classrooms/${classroomId}/teachers`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          tid,
-          name: teacherName,
-          publicJwk: keyInfo.publicJwk,
-        }),
+      // Sin nombre: el servidor solo guarda el tid y la clave pública.
+      const { data } = await api(`/schools/${schoolId}/classrooms/${classroomId}/teachers`, {
+        body: { tid, publicJwk: keyInfo.publicJwk },
       });
-      const data = await res.json();
       if (data.ok) {
-        setMsg({ text: `Docente ${teacherName} registrado en el aula ${classroomId}`, type: 'success' });
+        setMsg({ text: `Docente ${tid} registrado en el aula ${classroomId}`, type: 'success' });
+        setPolling(true);
       } else {
         setMsg({ text: data.error, type: 'error' });
       }
@@ -58,13 +66,14 @@ export function TeacherView({ schoolId }: { schoolId: string }) {
 
   async function fetchClassroomStatus() {
     try {
-      const res = await fetch(`/api/schools/${schoolId}/classrooms/${classroomId}/status`);
-      const data = await res.json();
+      // El estado del aula exige la sesión de un docente registrado en ella.
+      const { data } = await api(`/schools/${schoolId}/classrooms/${classroomId}/status`, { token: await session() });
       if (data.ok) {
         setStudentsStatus(data.acks);
       }
     } catch (e) {
-      // Ignore polling errors
+      // Sin sesión (docente no vinculado a esta aula): dejar de consultar hasta vincular la clave.
+      setPolling(false);
     }
   }
 
@@ -92,12 +101,7 @@ export function TeacherView({ schoolId }: { schoolId: string }) {
       const token = await signJwsInBrowser('af-cmd+jws', keyInfo.kid, payload, keyInfo.keyPair.privateKey);
       setLastCmdToken(token);
 
-      const res = await fetch('/api/commands', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-      });
-      const data = await res.json();
+      const { data } = await api('/commands', { body: { token }, token: await session() });
       if (data.ok) {
         setActiveSessionId(sessionId);
         localStorage.setItem('af_active_session', sessionId);
@@ -133,12 +137,7 @@ export function TeacherView({ schoolId }: { schoolId: string }) {
       const token = await signJwsInBrowser('af-cmd+jws', keyInfo.kid, payload, keyInfo.keyPair.privateKey);
       setLastCmdToken(token);
 
-      const res = await fetch('/api/commands', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-      });
-      const data = await res.json();
+      const { data } = await api('/commands', { body: { token }, token: await session() });
       if (data.ok) {
         setActiveSessionId(null);
         localStorage.removeItem('af_active_session');
@@ -153,7 +152,21 @@ export function TeacherView({ schoolId }: { schoolId: string }) {
   }
 
   function renderStatusBadge(ack: any) {
-    if (ack.locked === 1) {
+    if (ack.locked === null) {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-500">
+          {ack.deviceEnrolled ? 'Sin acuse todavía' : 'Sin teléfono enrolado'}
+        </span>
+      );
+    }
+    if (['ACCESSIBILITY_OFF', 'PLATFORM_AUTH_REVOKED', 'PROTECTION_DISABLED'].includes(ack.reason)) {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-orange-100 text-orange-800">
+          Protección desactivada ({ack.reason})
+        </span>
+      );
+    }
+    if (ack.locked) {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800">
           <span className="w-2 h-2 rounded-full bg-rose-600 animate-pulse"></span>
@@ -312,7 +325,7 @@ export function TeacherView({ schoolId }: { schoolId: string }) {
               <thead className="bg-slate-50 text-slate-500 text-xs uppercase border-y">
                 <tr>
                   <th className="py-2.5 px-3">Alumno</th>
-                  <th className="py-2.5 px-3">Dispositivo</th>
+                  <th className="py-2.5 px-3">Teléfono</th>
                   <th className="py-2.5 px-3">Estado</th>
                   <th className="py-2.5 px-3">Bloqueado Hasta</th>
                   <th className="py-2.5 px-3">Calidad Reloj</th>
@@ -320,12 +333,12 @@ export function TeacherView({ schoolId }: { schoolId: string }) {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {studentsStatus.map((s) => (
-                  <tr key={s.student_id} className="hover:bg-slate-50/50">
-                    <td className="py-3 px-3 font-medium text-slate-800">{s.student_name} <span className="text-xs text-slate-400 font-mono">({s.student_id})</span></td>
-                    <td className="py-3 px-3 font-mono text-xs text-slate-500">{s.device_id}</td>
+                  <tr key={s.studentId} className="hover:bg-slate-50/50">
+                    <td className="py-3 px-3 font-medium text-slate-800">{aliasOf(schoolId, s.studentId) ?? 'Sin nombre local'} <span className="text-xs text-slate-400 font-mono">({s.studentId})</span></td>
+                    <td className="py-3 px-3 text-xs text-slate-500">{s.deviceEnrolled ? 'Enrolado' : '—'}</td>
                     <td className="py-3 px-3">{renderStatusBadge(s)}</td>
                     <td className="py-3 px-3 text-xs text-slate-600">
-                      {s.locked_until ? new Date(s.locked_until).toLocaleTimeString() : '—'}
+                      {s.lockedUntil ? new Date(s.lockedUntil).toLocaleTimeString() : '—'}
                     </td>
                     <td className="py-3 px-3 text-xs font-mono text-slate-500">{s.quality ?? '—'}</td>
                   </tr>
