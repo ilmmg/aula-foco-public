@@ -1,40 +1,18 @@
 import { Hono } from 'hono';
-import { db } from '../db.ts';
-import { ID_RE } from '../../../core/src/schema.ts';
-import type { Enrollment } from '../../../core/src/types.ts';
+import type { AppContext } from '../context.ts';
+import { enrollDevice } from '../auth/device.ts';
 
-export const enrollRouter = new Hono();
+export function enrollRouter({ db, hub }: AppContext) {
+  const router = new Hono();
 
-enrollRouter.post('/enroll', async (c) => {
-  const body = await c.req.json().catch(() => ({}));
-  const schoolId = String(body.schoolId ?? 'escuela-demo');
-  const studentId = String(body.studentId ?? '');
-  const name = String(body.name ?? studentId);
-  const deviceId = String(body.deviceId ?? '');
-
-  if (!ID_RE.test(schoolId) || !ID_RE.test(studentId) || !ID_RE.test(deviceId)) {
-    return c.json({ ok: false, error: 'IDs inválidos: deben ser alfanuméricos de 1 a 64 caracteres' }, 400);
-  }
-
-  const school = db.getSchool(schoolId);
-  if (!school) {
-    return c.json({ ok: false, error: `Escuela no encontrada: ${schoolId}` }, 404);
-  }
-
-  db.createStudent(schoolId, studentId, name, deviceId);
-
-  const enrollment: Enrollment = {
-    deviceId,
-    studentId,
-    schoolId,
-    schoolKey: school.schoolKeyRecord.publicJwk,
-    timeKey: school.timeKeyRecord.publicJwk,
-  };
-
-  return c.json({
-    ok: true,
-    enrollment,
-    // JSON serializado listo para código QR
-    qrData: JSON.stringify(enrollment),
+  router.post('/enroll', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) return c.json({ ok: false, error: 'Body JSON requerido' }, 400);
+    const outcome = enrollDevice(db, body as Record<string, unknown>);
+    if (!outcome.ok) return c.json({ ok: false, error: outcome.error }, outcome.status);
+    if (outcome.previousKid) hub.revokeDevice(outcome.previousKid);
+    return c.json({ ok: true, enrollment: outcome.enrollment });
   });
-});
+
+  return router;
+}

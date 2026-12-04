@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { Database } from '../src/db.ts';
+import { testSecrets } from './helpers.ts';
 import { jwkThumbprint, parsePublicJwk } from '../../core/src/jwk.ts';
 import { signJws } from '../../core/src/jws.ts';
 import {
@@ -29,22 +30,25 @@ function createTestKey() {
 
 test('Flujo completo end-to-end con Backend y Core', async (t) => {
   // Base de datos en memoria para el test
-  const db = new Database(':memory:');
+  const db = new Database(':memory:', testSecrets());
 
   const schoolId = 'escuela-san-martin';
   const classroomId = 'aula-3b';
-  const studentId = 'alumno-juan';
-  const deviceId = 'celular-juan-1';
 
   // 1. Crear Escuela y claves
   const school = db.createSchool(schoolId, 'Escuela Gral. San Martín');
   assert.equal(school.id, schoolId);
 
-  // 2. Enrolamiento presencial del alumno (fija las claves de la escuela y del tiempo)
-  db.createStudent(schoolId, studentId, 'Juan Pérez', deviceId);
-  const student = db.getStudent(studentId);
-  assert.ok(student);
-  assert.equal(student.deviceId, deviceId);
+  // 2. Alta del alumno con el ID interno de la escuela: el servidor guarda solo el seudónimo.
+  const { studentId } = db.createStudent(schoolId, 'legajo-0042');
+  assert.match(studentId, /^s[A-Za-z0-9_-]{22}$/);
+
+  // Enrolamiento presencial: el teléfono genera su clave y usa el ticket del QR.
+  const deviceKey = createTestKey();
+  const deviceId = deviceKey.kid;
+  const { ticket } = db.issueEnrollmentTicket(schoolId, studentId);
+  assert.deepEqual(db.enrollDevice(schoolId, studentId, ticket, deviceId, deviceKey.pub), { ok: true, previousKid: null });
+  assert.equal(db.getStudent(schoolId, studentId)?.deviceKid, deviceId);
 
   const schoolRecord = db.getSchool(schoolId)!;
   const enrollment = {
@@ -72,7 +76,6 @@ test('Flujo completo end-to-end con Backend y Core', async (t) => {
     schoolId,
     studentId,
     'tutor-mama',
-    'María Pérez',
     guardianKey.pub,
     'active',
   );
@@ -87,7 +90,7 @@ test('Flujo completo end-to-end con Backend y Core', async (t) => {
   // 4. Crear Aula, registrar Docente y agregar Alumno
   db.createClassroom(schoolId, classroomId, '3er Año B');
   const teacherKey = createTestKey();
-  db.addClassroomTeacher(schoolId, classroomId, 'docente-carlos', 'Prof. Carlos', teacherKey.pub);
+  db.addClassroomTeacher(schoolId, classroomId, 'docente-carlos', teacherKey.pub);
   const classroomToken = db.addClassroomStudent(schoolId, classroomId, studentId);
 
   // El alumno recibe e ingesta el padrón de aula

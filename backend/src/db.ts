@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname } from 'node:path';
 import {
   generateP256KeyPair,
   loadP256KeyPair,
@@ -8,137 +9,86 @@ import {
   signGuardianRoster,
   type KeyPairRecord,
 } from './keys.ts';
+import { migrate } from './migrate.ts';
+import { open, seal, type Secrets } from './crypto/secrets.ts';
+import { studentPseudonym } from './crypto/pseudonym.ts';
+import { b64uEncode } from '../../core/src/base64url.ts';
 import type {
+  ClassroomRosterPayload,
   EcPublicJwk,
   GuardianRosterPayload,
-  ClassroomRosterPayload,
 } from '../../core/src/types.ts';
 
-const DB_PATH = resolve(process.env.DB_PATH ?? './data/aulafoco.db');
+/** Hash SHA-256 en base64url de un secreto aleatorio (tickets, sesiones): la base nunca guarda el valor. */
+export function hashSecret(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('base64url');
+}
+
+export interface StudentRecord {
+  readonly studentId: string;
+  readonly schoolId: string;
+  readonly deviceKid: string | null;
+  readonly deviceKey: EcPublicJwk | null;
+}
+
+export interface OperatorSession {
+  readonly role: 'guardian' | 'teacher';
+  readonly schoolId: string;
+  /** studentId para un tutor, classroomId para un docente. */
+  readonly scopeId: string;
+  /** gid o tid. */
+  readonly subjectId: string;
+  readonly expiresAt: number;
+}
+
+export type EnrollResult =
+  | { readonly ok: true; readonly previousKid: string | null }
+  | { readonly ok: false; readonly error: 'TICKET_INVALID' | 'DEVICE_KEY_IN_USE' };
+
+export interface AckRecord {
+  readonly locked: boolean;
+  readonly reason: string;
+  readonly lockedUntil: number | null;
+  readonly quality: string;
+}
+
+const ENROLLMENT_TICKET_TTL_MS = 15 * 60 * 1000;
+const OPERATOR_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 export class Database {
   private db: DatabaseSync;
+  private secrets: Secrets;
 
-  constructor(path: string = DB_PATH) {
-    const dir = dirname(path);
-    if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true });
+  constructor(path: string, secrets: Secrets) {
+    if (path !== ':memory:') {
+      const dir = dirname(path);
+      if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     }
+    this.secrets = secrets;
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA foreign_keys = ON;');
-    this.initSchema();
+    migrate(this.db, secrets);
   }
 
-  private initSchema() {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS schools (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        school_key_private TEXT NOT NULL,
-        school_key_public TEXT NOT NULL,
-        time_key_private TEXT NOT NULL,
-        time_key_public TEXT NOT NULL,
-        created_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS students (
-        student_id TEXT PRIMARY KEY,
-        school_id TEXT NOT NULL REFERENCES schools(id),
-        name TEXT NOT NULL,
-        device_id TEXT NOT NULL UNIQUE,
-        created_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS guardians (
-        gid TEXT NOT NULL,
-        school_id TEXT NOT NULL REFERENCES schools(id),
-        student_id TEXT NOT NULL REFERENCES students(student_id),
-        name TEXT NOT NULL,
-        public_jwk TEXT NOT NULL,
-        status TEXT NOT NULL CHECK(status IN ('active', 'suspended')),
-        created_at INTEGER NOT NULL,
-        PRIMARY KEY (school_id, student_id, gid)
-      );
-
-      CREATE TABLE IF NOT EXISTS guardian_rosters (
-        school_id TEXT NOT NULL,
-        student_id TEXT NOT NULL,
-        version INTEGER NOT NULL DEFAULT 1,
-        grant_policy TEXT NOT NULL DEFAULT 'any' CHECK(grant_policy IN ('any', 'all')),
-        signed_jws TEXT NOT NULL,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (school_id, student_id)
-      );
-
-      CREATE TABLE IF NOT EXISTS classrooms (
-        classroom_id TEXT NOT NULL,
-        school_id TEXT NOT NULL REFERENCES schools(id),
-        name TEXT NOT NULL,
-        version INTEGER NOT NULL DEFAULT 1,
-        signed_jws TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (school_id, classroom_id)
-      );
-
-      CREATE TABLE IF NOT EXISTS classroom_teachers (
-        classroom_id TEXT NOT NULL,
-        school_id TEXT NOT NULL,
-        tid TEXT NOT NULL,
-        name TEXT NOT NULL,
-        public_jwk TEXT NOT NULL,
-        PRIMARY KEY (school_id, classroom_id, tid)
-      );
-
-      CREATE TABLE IF NOT EXISTS classroom_students (
-        classroom_id TEXT NOT NULL,
-        school_id TEXT NOT NULL,
-        student_id TEXT NOT NULL,
-        PRIMARY KEY (school_id, classroom_id, student_id)
-      );
-
-      CREATE TABLE IF NOT EXISTS guardian_statements (
-        gid TEXT NOT NULL,
-        student_id TEXT NOT NULL,
-        school_id TEXT NOT NULL,
-        seq INTEGER NOT NULL,
-        kind TEXT NOT NULL CHECK(kind IN ('grant', 'revoke')),
-        signed_jws TEXT NOT NULL,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (school_id, student_id, gid)
-      );
-
-      CREATE TABLE IF NOT EXISTS commands (
-        cmd_id TEXT PRIMARY KEY,
-        school_id TEXT NOT NULL,
-        classroom_id TEXT NOT NULL,
-        session_id TEXT NOT NULL,
-        action TEXT NOT NULL CHECK(action IN ('lock', 'unlock')),
-        signed_jws TEXT NOT NULL,
-        iat INTEGER NOT NULL,
-        exp INTEGER,
-        created_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS device_acks (
-        device_id TEXT PRIMARY KEY,
-        student_id TEXT NOT NULL,
-        locked INTEGER NOT NULL,
-        reason TEXT NOT NULL,
-        locked_until INTEGER,
-        quality TEXT NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-    `);
+  close() {
+    this.db.close();
   }
 
-  // --- SCHOOLS ---
-  createSchool(id: string, name: string): {
-    id: string;
-    name: string;
-    schoolKey: EcPublicJwk;
-    timeKey: EcPublicJwk;
-  } {
+  /** Solo para pruebas e inspección: nombres de columnas por tabla. */
+  schema(): Record<string, string[]> {
+    const tables = this.db
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+      .all() as Array<{ name: string }>;
+    const out: Record<string, string[]> = {};
+    for (const { name } of tables) {
+      const cols = this.db.prepare(`PRAGMA table_info(${JSON.stringify(name)})`).all() as Array<{ name: string }>;
+      out[name] = cols.map((c) => c.name);
+    }
+    return out;
+  }
+
+  // --- ESCUELAS ---
+  createSchool(id: string, name: string): { id: string; name: string; schoolKey: EcPublicJwk; timeKey: EcPublicJwk } {
     const existing = this.getSchool(id);
     if (existing) {
       return {
@@ -150,153 +100,167 @@ export class Database {
     }
     const schoolKeyPair = generateP256KeyPair();
     const timeKeyPair = generateP256KeyPair();
-    const now = Date.now();
-
-    const stmt = this.db.prepare(`
-      INSERT INTO schools (id, name, school_key_private, school_key_public, time_key_private, time_key_public, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
-    stmt.run(
-      id,
-      name,
-      schoolKeyPair.privateJwkJson,
-      schoolKeyPair.publicJwkJson,
-      timeKeyPair.privateJwkJson,
-      timeKeyPair.publicJwkJson,
-      now,
-    );
-
-    return {
-      id,
-      name,
-      schoolKey: schoolKeyPair.publicJwk,
-      timeKey: timeKeyPair.publicJwk,
-    };
+    this.db
+      .prepare(`
+        INSERT INTO schools (id, name, school_key_private, school_key_public, time_key_private, time_key_public, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        id,
+        name,
+        seal(this.secrets, schoolKeyPair.privateJwkJson, `school-key:${id}`),
+        schoolKeyPair.publicJwkJson,
+        seal(this.secrets, timeKeyPair.privateJwkJson, `time-key:${id}`),
+        timeKeyPair.publicJwkJson,
+        Date.now(),
+      );
+    return { id, name, schoolKey: schoolKeyPair.publicJwk, timeKey: timeKeyPair.publicJwk };
   }
 
-  getSchool(id: string): {
-    id: string;
-    name: string;
-    schoolKeyRecord: KeyPairRecord;
-    timeKeyRecord: KeyPairRecord;
-  } | null {
-    const stmt = this.db.prepare(`SELECT * FROM schools WHERE id = ?`);
-    const row = stmt.get(id) as Record<string, unknown> | undefined;
+  getSchool(id: string): { id: string; name: string; schoolKeyRecord: KeyPairRecord; timeKeyRecord: KeyPairRecord } | null {
+    const row = this.db.prepare(`SELECT * FROM schools WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
     if (!row) return null;
     return {
       id: row.id as string,
       name: row.name as string,
-      schoolKeyRecord: loadP256KeyPair(row.school_key_private as string),
-      timeKeyRecord: loadP256KeyPair(row.time_key_private as string),
+      schoolKeyRecord: loadP256KeyPair(open(this.secrets, row.school_key_private as string, `school-key:${id}`)),
+      timeKeyRecord: loadP256KeyPair(open(this.secrets, row.time_key_private as string, `time-key:${id}`)),
     };
   }
 
   listSchools(): Array<{ id: string; name: string }> {
-    const stmt = this.db.prepare(`SELECT id, name FROM schools ORDER BY id ASC`);
-    return stmt.all() as unknown as Array<{ id: string; name: string }>;
+    return this.db.prepare(`SELECT id, name FROM schools ORDER BY id ASC`).all() as unknown as Array<{ id: string; name: string }>;
   }
 
-  // --- STUDENTS ---
-  createStudent(schoolId: string, studentId: string, name: string, deviceId: string) {
-    const existing = this.getStudent(studentId);
+  // --- ALUMNOS ---
+  /**
+   * Alta de un alumno a partir del ID interno de la escuela. Devuelve el seudónimo; el ID interno no
+   * se guarda. Idempotente: el mismo ID interno da el mismo alumno.
+   */
+  createStudent(schoolId: string, internalId: string): StudentRecord {
+    if (!this.getSchool(schoolId)) throw new Error(`Escuela no encontrada: ${schoolId}`);
+    const studentId = studentPseudonym(this.secrets, schoolId, internalId);
+    const existing = this.getStudent(schoolId, studentId);
     if (existing) return existing;
-    const now = Date.now();
-    const stmt = this.db.prepare(`
-      INSERT INTO students (student_id, school_id, name, device_id, created_at)
-      VALUES (?, ?, ?, ?, ?)
-    `);
-    stmt.run(studentId, schoolId, name, deviceId, now);
-
-    // Inicializa el guardian roster vacío (con v=1)
+    this.db
+      .prepare(`INSERT INTO students (student_id, school_id, created_at) VALUES (?, ?, ?)`)
+      .run(studentId, schoolId, Date.now());
     this.refreshGuardianRoster(schoolId, studentId);
-
-    return { studentId, schoolId, name, deviceId };
+    return { studentId, schoolId, deviceKid: null, deviceKey: null };
   }
 
-  getStudent(studentId: string): {
-    studentId: string;
-    schoolId: string;
-    name: string;
-    deviceId: string;
-  } | null {
-    const stmt = this.db.prepare(`SELECT * FROM students WHERE student_id = ?`);
-    const row = stmt.get(studentId) as Record<string, unknown> | undefined;
+  private toStudent(row: Record<string, unknown> | undefined): StudentRecord | null {
     if (!row) return null;
     return {
       studentId: row.student_id as string,
       schoolId: row.school_id as string,
-      name: row.name as string,
-      deviceId: row.device_id as string,
+      deviceKid: (row.device_key_kid as string | null) ?? null,
+      deviceKey: row.device_key_jwk ? (JSON.parse(row.device_key_jwk as string) as EcPublicJwk) : null,
     };
   }
 
-  getStudentByDevice(deviceId: string) {
-    const stmt = this.db.prepare(`SELECT * FROM students WHERE device_id = ?`);
-    const row = stmt.get(deviceId) as Record<string, unknown> | undefined;
-    if (!row) return null;
-    return {
-      studentId: row.student_id as string,
-      schoolId: row.school_id as string,
-      name: row.name as string,
-      deviceId: row.device_id as string,
-    };
+  getStudent(schoolId: string, studentId: string): StudentRecord | null {
+    return this.toStudent(
+      this.db.prepare(`SELECT * FROM students WHERE school_id = ? AND student_id = ?`).get(schoolId, studentId) as
+        | Record<string, unknown>
+        | undefined,
+    );
   }
 
-  listStudents(schoolId: string) {
-    const stmt = this.db.prepare(`SELECT * FROM students WHERE school_id = ? ORDER BY student_id ASC`);
-    const rows = stmt.all(schoolId) as Array<Record<string, unknown>>;
-    return rows.map((r) => ({
-      studentId: r.student_id as string,
-      schoolId: r.school_id as string,
-      name: r.name as string,
-      deviceId: r.device_id as string,
-    }));
+  getStudentByDeviceKid(kid: string): StudentRecord | null {
+    return this.toStudent(
+      this.db.prepare(`SELECT * FROM students WHERE device_key_kid = ?`).get(kid) as Record<string, unknown> | undefined,
+    );
   }
 
-  // --- GUARDIANS & ROSTER ---
-  setGuardian(
-    schoolId: string,
-    studentId: string,
-    gid: string,
-    name: string,
-    publicJwk: EcPublicJwk,
-    status: 'active' | 'suspended' = 'active',
-  ) {
+  listStudents(schoolId: string): Array<{ studentId: string; deviceEnrolled: boolean }> {
+    const rows = this.db
+      .prepare(`SELECT student_id, device_key_kid FROM students WHERE school_id = ? ORDER BY student_id ASC`)
+      .all(schoolId) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({ studentId: r.student_id as string, deviceEnrolled: r.device_key_kid !== null }));
+  }
+
+  // --- ENROLAMIENTO DEL DISPOSITIVO ---
+  /** Emite un ticket de un solo uso para el QR presencial. Invalida los tickets anteriores del alumno. */
+  issueEnrollmentTicket(schoolId: string, studentId: string): { ticket: string; expiresAt: number } {
+    if (!this.getStudent(schoolId, studentId)) throw new Error(`Alumno no encontrado: ${studentId}`);
+    const ticket = b64uEncode(randomBytes(24));
     const now = Date.now();
-    const upsert = this.db.prepare(`
-      INSERT INTO guardians (gid, school_id, student_id, name, public_jwk, status, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(school_id, student_id, gid) DO UPDATE SET
-        name = excluded.name,
-        public_jwk = excluded.public_jwk,
-        status = excluded.status
-    `);
-    upsert.run(gid, schoolId, studentId, name, JSON.stringify(publicJwk), status, now);
+    const expiresAt = now + ENROLLMENT_TICKET_TTL_MS;
+    this.db.prepare(`DELETE FROM enrollment_tickets WHERE school_id = ? AND student_id = ? AND used_at IS NULL`).run(schoolId, studentId);
+    this.db
+      .prepare(`INSERT INTO enrollment_tickets (ticket_hash, school_id, student_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`)
+      .run(hashSecret(ticket), schoolId, studentId, expiresAt, now);
+    return { ticket, expiresAt };
+  }
 
+  /**
+   * Consume el ticket y fija la clave del dispositivo. Si el alumno tenía otro teléfono, su clave queda
+   * reemplazada (revocada): un alumno tiene un solo dispositivo.
+   */
+  enrollDevice(schoolId: string, studentId: string, ticket: string, deviceKid: string, deviceKey: EcPublicJwk): EnrollResult {
+    const now = Date.now();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const row = this.db
+        .prepare(`SELECT school_id, student_id, expires_at, used_at FROM enrollment_tickets WHERE ticket_hash = ?`)
+        .get(hashSecret(ticket)) as Record<string, unknown> | undefined;
+      if (!row || row.school_id !== schoolId || row.student_id !== studentId || row.used_at !== null || (row.expires_at as number) <= now) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, error: 'TICKET_INVALID' };
+      }
+      const owner = this.getStudentByDeviceKid(deviceKid);
+      if (owner && !(owner.schoolId === schoolId && owner.studentId === studentId)) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, error: 'DEVICE_KEY_IN_USE' };
+      }
+      const previousKid = this.getStudent(schoolId, studentId)?.deviceKid ?? null;
+      this.db.prepare(`UPDATE enrollment_tickets SET used_at = ? WHERE ticket_hash = ?`).run(now, hashSecret(ticket));
+      this.db
+        .prepare(`UPDATE students SET device_key_kid = ?, device_key_jwk = ?, device_enrolled_at = ? WHERE school_id = ? AND student_id = ?`)
+        .run(deviceKid, JSON.stringify(deviceKey), now, schoolId, studentId);
+      this.db.prepare(`DELETE FROM device_acks WHERE school_id = ? AND student_id = ?`).run(schoolId, studentId);
+      this.db.exec('COMMIT');
+      return { ok: true, previousKid: previousKid !== deviceKid ? previousKid : null };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  // --- TUTORES Y PADRÓN ---
+  setGuardian(schoolId: string, studentId: string, gid: string, publicJwk: EcPublicJwk, status: 'active' | 'suspended' = 'active') {
+    if (!this.getStudent(schoolId, studentId)) throw new Error(`Alumno no encontrado: ${studentId}`);
+    this.db
+      .prepare(`
+        INSERT INTO guardians (gid, school_id, student_id, public_jwk, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(school_id, student_id, gid) DO UPDATE SET
+          public_jwk = excluded.public_jwk,
+          status = excluded.status
+      `)
+      .run(gid, schoolId, studentId, JSON.stringify(publicJwk), status, Date.now());
     return this.refreshGuardianRoster(schoolId, studentId);
+  }
+
+  getGuardianKey(schoolId: string, studentId: string, gid: string): EcPublicJwk | null {
+    const row = this.db
+      .prepare(`SELECT public_jwk FROM guardians WHERE school_id = ? AND student_id = ? AND gid = ?`)
+      .get(schoolId, studentId, gid) as Record<string, unknown> | undefined;
+    return row ? (JSON.parse(row.public_jwk as string) as EcPublicJwk) : null;
   }
 
   refreshGuardianRoster(schoolId: string, studentId: string): string {
     const school = this.getSchool(schoolId);
     if (!school) throw new Error(`Escuela no encontrada: ${schoolId}`);
-
-    const existingStmt = this.db.prepare(`
-      SELECT version, grant_policy FROM guardian_rosters WHERE school_id = ? AND student_id = ?
-    `);
-    const existing = existingStmt.get(schoolId, studentId) as Record<string, unknown> | undefined;
+    const existing = this.db
+      .prepare(`SELECT version, grant_policy FROM guardian_rosters WHERE school_id = ? AND student_id = ?`)
+      .get(schoolId, studentId) as Record<string, unknown> | undefined;
     const nextVersion = existing ? (existing.version as number) + 1 : 1;
     const policy = (existing?.grant_policy as 'any' | 'all') ?? 'any';
-
-    const guardiansStmt = this.db.prepare(`
-      SELECT gid, public_jwk, status FROM guardians WHERE school_id = ? AND student_id = ? ORDER BY gid ASC
-    `);
-    const guardianRows = guardiansStmt.all(schoolId, studentId) as Array<Record<string, unknown>>;
-    const guardiansList = guardianRows.map((r) => ({
-      gid: r.gid as string,
-      jwk: JSON.parse(r.public_jwk as string) as EcPublicJwk,
-      status: r.status as 'active' | 'suspended',
-    }));
-
+    const guardianRows = this.db
+      .prepare(`SELECT gid, public_jwk, status FROM guardians WHERE school_id = ? AND student_id = ? ORDER BY gid ASC`)
+      .all(schoolId, studentId) as Array<Record<string, unknown>>;
     const payload: GuardianRosterPayload = {
       v: 1,
       schoolId,
@@ -304,286 +268,243 @@ export class Database {
       version: nextVersion,
       iat: Date.now(),
       grantPolicy: policy,
-      guardians: guardiansList,
+      guardians: guardianRows.map((r) => ({
+        gid: r.gid as string,
+        jwk: JSON.parse(r.public_jwk as string) as EcPublicJwk,
+        status: r.status as 'active' | 'suspended',
+      })),
     };
-
     const signedJws = signGuardianRoster(school.schoolKeyRecord, payload);
-
-    const saveStmt = this.db.prepare(`
-      INSERT INTO guardian_rosters (school_id, student_id, version, grant_policy, signed_jws, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(school_id, student_id) DO UPDATE SET
-        version = excluded.version,
-        signed_jws = excluded.signed_jws,
-        updated_at = excluded.updated_at
-    `);
-    saveStmt.run(schoolId, studentId, nextVersion, policy, signedJws, Date.now());
-
+    this.db
+      .prepare(`
+        INSERT INTO guardian_rosters (school_id, student_id, version, grant_policy, signed_jws, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(school_id, student_id) DO UPDATE SET
+          version = excluded.version,
+          signed_jws = excluded.signed_jws,
+          updated_at = excluded.updated_at
+      `)
+      .run(schoolId, studentId, nextVersion, policy, signedJws, Date.now());
     return signedJws;
   }
 
   getGuardianRoster(schoolId: string, studentId: string): string | null {
-    const stmt = this.db.prepare(`
-      SELECT signed_jws FROM guardian_rosters WHERE school_id = ? AND student_id = ?
-    `);
-    const row = stmt.get(schoolId, studentId) as Record<string, unknown> | undefined;
+    const row = this.db
+      .prepare(`SELECT signed_jws FROM guardian_rosters WHERE school_id = ? AND student_id = ?`)
+      .get(schoolId, studentId) as Record<string, unknown> | undefined;
     return (row?.signed_jws as string) ?? null;
   }
 
-  // --- CLASSROOMS & ROSTER ---
+  // --- AULAS Y PADRÓN ---
   createClassroom(schoolId: string, classroomId: string, name: string) {
     const school = this.getSchool(schoolId);
     if (!school) throw new Error(`Escuela no encontrada: ${schoolId}`);
-
-    const existingStmt = this.db.prepare(`
-      SELECT * FROM classrooms WHERE school_id = ? AND classroom_id = ?
-    `);
-    if (existingStmt.get(schoolId, classroomId)) {
+    if (this.db.prepare(`SELECT 1 FROM classrooms WHERE school_id = ? AND classroom_id = ?`).get(schoolId, classroomId)) {
       return this.getClassroomRoster(schoolId, classroomId);
     }
-
-    const payload: ClassroomRosterPayload = {
-      v: 1,
-      schoolId,
-      classroomId,
-      version: 1,
-      iat: Date.now(),
-      teachers: [],
-      students: [],
-    };
+    const payload: ClassroomRosterPayload = { v: 1, schoolId, classroomId, version: 1, iat: Date.now(), teachers: [], students: [] };
     const signedJws = signClassroomRoster(school.schoolKeyRecord, payload);
-
     const now = Date.now();
-    const stmt = this.db.prepare(`
-      INSERT INTO classrooms (classroom_id, school_id, name, version, signed_jws, created_at, updated_at)
-      VALUES (?, ?, ?, 1, ?, ?, ?)
-    `);
-    stmt.run(classroomId, schoolId, name, signedJws, now, now);
-
+    this.db
+      .prepare(`INSERT INTO classrooms (classroom_id, school_id, name, version, signed_jws, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)`)
+      .run(classroomId, schoolId, name, signedJws, now, now);
     return signedJws;
   }
 
-  addClassroomTeacher(
-    schoolId: string,
-    classroomId: string,
-    tid: string,
-    name: string,
-    publicJwk: EcPublicJwk,
-  ) {
-    const stmt = this.db.prepare(`
-      INSERT INTO classroom_teachers (classroom_id, school_id, tid, name, public_jwk)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(school_id, classroom_id, tid) DO UPDATE SET
-        name = excluded.name,
-        public_jwk = excluded.public_jwk
-    `);
-    stmt.run(classroomId, schoolId, tid, name, JSON.stringify(publicJwk));
+  private requireClassroom(schoolId: string, classroomId: string) {
+    if (!this.db.prepare(`SELECT 1 FROM classrooms WHERE school_id = ? AND classroom_id = ?`).get(schoolId, classroomId)) {
+      throw new Error(`Aula no encontrada: ${classroomId}`);
+    }
+  }
 
+  addClassroomTeacher(schoolId: string, classroomId: string, tid: string, publicJwk: EcPublicJwk) {
+    this.requireClassroom(schoolId, classroomId);
+    this.db
+      .prepare(`
+        INSERT INTO classroom_teachers (classroom_id, school_id, tid, public_jwk)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(school_id, classroom_id, tid) DO UPDATE SET public_jwk = excluded.public_jwk
+      `)
+      .run(classroomId, schoolId, tid, JSON.stringify(publicJwk));
     return this.refreshClassroomRoster(schoolId, classroomId);
   }
 
-  addClassroomStudent(schoolId: string, classroomId: string, studentId: string) {
-    const stmt = this.db.prepare(`
-      INSERT OR IGNORE INTO classroom_students (classroom_id, school_id, student_id)
-      VALUES (?, ?, ?)
-    `);
-    stmt.run(classroomId, schoolId, studentId);
+  getTeacherKey(schoolId: string, classroomId: string, tid: string): EcPublicJwk | null {
+    const row = this.db
+      .prepare(`SELECT public_jwk FROM classroom_teachers WHERE school_id = ? AND classroom_id = ? AND tid = ?`)
+      .get(schoolId, classroomId, tid) as Record<string, unknown> | undefined;
+    return row ? (JSON.parse(row.public_jwk as string) as EcPublicJwk) : null;
+  }
 
+  addClassroomStudent(schoolId: string, classroomId: string, studentId: string) {
+    this.requireClassroom(schoolId, classroomId);
+    if (!this.getStudent(schoolId, studentId)) throw new Error(`Alumno no encontrado: ${studentId}`);
+    this.db
+      .prepare(`INSERT OR IGNORE INTO classroom_students (classroom_id, school_id, student_id) VALUES (?, ?, ?)`)
+      .run(classroomId, schoolId, studentId);
     return this.refreshClassroomRoster(schoolId, classroomId);
   }
 
   refreshClassroomRoster(schoolId: string, classroomId: string): string {
     const school = this.getSchool(schoolId);
     if (!school) throw new Error(`Escuela no encontrada: ${schoolId}`);
-
-    const classStmt = this.db.prepare(`
-      SELECT version FROM classrooms WHERE school_id = ? AND classroom_id = ?
-    `);
-    const cls = classStmt.get(schoolId, classroomId) as Record<string, unknown> | undefined;
+    const cls = this.db
+      .prepare(`SELECT version FROM classrooms WHERE school_id = ? AND classroom_id = ?`)
+      .get(schoolId, classroomId) as Record<string, unknown> | undefined;
     if (!cls) throw new Error(`Aula no encontrada: ${classroomId}`);
     const nextVersion = (cls.version as number) + 1;
-
-    const teachersStmt = this.db.prepare(`
-      SELECT tid, public_jwk FROM classroom_teachers WHERE school_id = ? AND classroom_id = ? ORDER BY tid ASC
-    `);
-    const teacherRows = teachersStmt.all(schoolId, classroomId) as Array<Record<string, unknown>>;
-    const teachers = teacherRows.map((r) => ({
-      tid: r.tid as string,
-      jwk: JSON.parse(r.public_jwk as string) as EcPublicJwk,
-    }));
-
-    const studentsStmt = this.db.prepare(`
-      SELECT student_id FROM classroom_students WHERE school_id = ? AND classroom_id = ? ORDER BY student_id ASC
-    `);
-    const studentRows = studentsStmt.all(schoolId, classroomId) as Array<Record<string, unknown>>;
-    const students = studentRows.map((r) => r.student_id as string);
-
+    const teacherRows = this.db
+      .prepare(`SELECT tid, public_jwk FROM classroom_teachers WHERE school_id = ? AND classroom_id = ? ORDER BY tid ASC`)
+      .all(schoolId, classroomId) as Array<Record<string, unknown>>;
+    const studentRows = this.db
+      .prepare(`SELECT student_id FROM classroom_students WHERE school_id = ? AND classroom_id = ? ORDER BY student_id ASC`)
+      .all(schoolId, classroomId) as Array<Record<string, unknown>>;
     const payload: ClassroomRosterPayload = {
       v: 1,
       schoolId,
       classroomId,
       version: nextVersion,
       iat: Date.now(),
-      teachers,
-      students,
+      teachers: teacherRows.map((r) => ({ tid: r.tid as string, jwk: JSON.parse(r.public_jwk as string) as EcPublicJwk })),
+      students: studentRows.map((r) => r.student_id as string),
     };
-
     const signedJws = signClassroomRoster(school.schoolKeyRecord, payload);
-
-    const updateStmt = this.db.prepare(`
-      UPDATE classrooms SET version = ?, signed_jws = ?, updated_at = ?
-      WHERE school_id = ? AND classroom_id = ?
-    `);
-    updateStmt.run(nextVersion, signedJws, Date.now(), schoolId, classroomId);
-
+    this.db
+      .prepare(`UPDATE classrooms SET version = ?, signed_jws = ?, updated_at = ? WHERE school_id = ? AND classroom_id = ?`)
+      .run(nextVersion, signedJws, Date.now(), schoolId, classroomId);
     return signedJws;
   }
 
   getClassroomRoster(schoolId: string, classroomId: string): string | null {
-    const stmt = this.db.prepare(`
-      SELECT signed_jws FROM classrooms WHERE school_id = ? AND classroom_id = ?
-    `);
-    const row = stmt.get(schoolId, classroomId) as Record<string, unknown> | undefined;
+    const row = this.db
+      .prepare(`SELECT signed_jws FROM classrooms WHERE school_id = ? AND classroom_id = ?`)
+      .get(schoolId, classroomId) as Record<string, unknown> | undefined;
     return (row?.signed_jws as string) ?? null;
   }
 
   listClassrooms(schoolId: string) {
-    const stmt = this.db.prepare(`
-      SELECT classroom_id, name, version FROM classrooms WHERE school_id = ? ORDER BY classroom_id ASC
-    `);
-    return stmt.all(schoolId) as Array<{ classroom_id: string; name: string; version: number }>;
+    return this.db
+      .prepare(`SELECT classroom_id, name, version FROM classrooms WHERE school_id = ? ORDER BY classroom_id ASC`)
+      .all(schoolId) as Array<{ classroom_id: string; name: string; version: number }>;
   }
 
   getClassroomsForStudent(schoolId: string, studentId: string): string[] {
-    const stmt = this.db.prepare(`
-      SELECT classroom_id FROM classroom_students WHERE school_id = ? AND student_id = ?
-    `);
-    const rows = stmt.all(schoolId, studentId) as Array<Record<string, unknown>>;
+    const rows = this.db
+      .prepare(`SELECT classroom_id FROM classroom_students WHERE school_id = ? AND student_id = ?`)
+      .all(schoolId, studentId) as Array<Record<string, unknown>>;
     return rows.map((r) => r.classroom_id as string);
   }
 
   getStudentsForClassroom(schoolId: string, classroomId: string): string[] {
-    const stmt = this.db.prepare(`
-      SELECT student_id FROM classroom_students WHERE school_id = ? AND classroom_id = ?
-    `);
-    const rows = stmt.all(schoolId, classroomId) as Array<Record<string, unknown>>;
+    const rows = this.db
+      .prepare(`SELECT student_id FROM classroom_students WHERE school_id = ? AND classroom_id = ?`)
+      .all(schoolId, classroomId) as Array<Record<string, unknown>>;
     return rows.map((r) => r.student_id as string);
   }
 
-  // --- STATEMENTS (TUTOR GRANTS & REVOCATIONS) ---
-  saveGuardianStatement(
-    schoolId: string,
-    studentId: string,
-    gid: string,
-    seq: number,
-    kind: 'grant' | 'revoke',
-    signedJws: string,
-  ) {
-    const stmt = this.db.prepare(`
-      INSERT INTO guardian_statements (gid, student_id, school_id, seq, kind, signed_jws, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(school_id, student_id, gid) DO UPDATE SET
-        seq = excluded.seq,
-        kind = excluded.kind,
-        signed_jws = excluded.signed_jws,
-        updated_at = excluded.updated_at
-      WHERE excluded.seq >= guardian_statements.seq
-    `);
-    return stmt.run(gid, studentId, schoolId, seq, kind, signedJws, Date.now());
+  // --- DECLARACIONES DE TUTORES ---
+  saveGuardianStatement(schoolId: string, studentId: string, gid: string, seq: number, kind: 'grant' | 'revoke', signedJws: string) {
+    return this.db
+      .prepare(`
+        INSERT INTO guardian_statements (gid, student_id, school_id, seq, kind, signed_jws, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(school_id, student_id, gid) DO UPDATE SET
+          seq = excluded.seq,
+          kind = excluded.kind,
+          signed_jws = excluded.signed_jws,
+          updated_at = excluded.updated_at
+        WHERE excluded.seq >= guardian_statements.seq
+      `)
+      .run(gid, studentId, schoolId, seq, kind, signedJws, Date.now());
   }
 
   getGuardianStatementsForStudent(schoolId: string, studentId: string): string[] {
-    const stmt = this.db.prepare(`
-      SELECT signed_jws FROM guardian_statements WHERE school_id = ? AND student_id = ?
-    `);
-    const rows = stmt.all(schoolId, studentId) as Array<Record<string, unknown>>;
+    const rows = this.db
+      .prepare(`SELECT signed_jws FROM guardian_statements WHERE school_id = ? AND student_id = ?`)
+      .all(schoolId, studentId) as Array<Record<string, unknown>>;
     return rows.map((r) => r.signed_jws as string);
   }
 
-  // --- COMMANDS (TEACHER LOCK/UNLOCK) ---
-  saveCommand(
-    cmdId: string,
-    schoolId: string,
-    classroomId: string,
-    sessionId: string,
-    action: 'lock' | 'unlock',
-    signedJws: string,
-    iat: number,
-    exp?: number,
-  ) {
-    const stmt = this.db.prepare(`
-      INSERT INTO commands (cmd_id, school_id, classroom_id, session_id, action, signed_jws, iat, exp, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(cmd_id) DO UPDATE SET
-        signed_jws = excluded.signed_jws
-    `);
-    stmt.run(cmdId, schoolId, classroomId, sessionId, action, signedJws, iat, exp ?? null, Date.now());
+  // --- ÓRDENES DEL DOCENTE ---
+  saveCommand(cmdId: string, schoolId: string, classroomId: string, sessionId: string, action: 'lock' | 'unlock', signedJws: string, iat: number, exp?: number) {
+    this.db
+      .prepare(`
+        INSERT INTO commands (cmd_id, school_id, classroom_id, session_id, action, signed_jws, iat, exp, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(cmd_id) DO UPDATE SET signed_jws = excluded.signed_jws
+      `)
+      .run(cmdId, schoolId, classroomId, sessionId, action, signedJws, iat, exp ?? null, Date.now());
   }
 
   getActiveCommandsForClassroom(schoolId: string, classroomId: string): string[] {
-    // Retorna comandos de las últimas 8 horas
     const cutoff = Date.now() - 8 * 3600 * 1000;
-    const stmt = this.db.prepare(`
-      SELECT signed_jws FROM commands
-      WHERE school_id = ? AND classroom_id = ? AND created_at >= ?
-      ORDER BY iat ASC
-    `);
-    const rows = stmt.all(schoolId, classroomId, cutoff) as Array<Record<string, unknown>>;
+    const rows = this.db
+      .prepare(`SELECT signed_jws FROM commands WHERE school_id = ? AND classroom_id = ? AND created_at >= ? ORDER BY iat ASC`)
+      .all(schoolId, classroomId, cutoff) as Array<Record<string, unknown>>;
     return rows.map((r) => r.signed_jws as string);
   }
 
-  // --- ACKS ---
-  saveAck(
-    deviceId: string,
-    studentId: string,
-    locked: boolean,
-    reason: string,
-    lockedUntil: number | null,
-    quality: string,
-  ) {
-    const stmt = this.db.prepare(`
-      INSERT INTO device_acks (device_id, student_id, locked, reason, locked_until, quality, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(device_id) DO UPDATE SET
-        student_id = excluded.student_id,
-        locked = excluded.locked,
-        reason = excluded.reason,
-        locked_until = excluded.locked_until,
-        quality = excluded.quality,
-        updated_at = excluded.updated_at
-    `);
-    stmt.run(deviceId, studentId, locked ? 1 : 0, reason, lockedUntil ?? null, quality, Date.now());
+  // --- SESIONES DE TUTORES Y DOCENTES ---
+  createOperatorSession(role: 'guardian' | 'teacher', schoolId: string, scopeId: string, subjectId: string): { token: string; expiresAt: number } {
+    const token = b64uEncode(randomBytes(32));
+    const now = Date.now();
+    const expiresAt = now + OPERATOR_SESSION_TTL_MS;
+    this.db.prepare(`DELETE FROM operator_sessions WHERE expires_at <= ?`).run(now);
+    this.db
+      .prepare(`INSERT INTO operator_sessions (token_hash, role, school_id, scope_id, subject_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(hashSecret(token), role, schoolId, scopeId, subjectId, expiresAt, now);
+    return { token, expiresAt };
+  }
+
+  getOperatorSession(token: string): OperatorSession | null {
+    const row = this.db
+      .prepare(`SELECT role, school_id, scope_id, subject_id, expires_at FROM operator_sessions WHERE token_hash = ?`)
+      .get(hashSecret(token)) as Record<string, unknown> | undefined;
+    if (!row || (row.expires_at as number) <= Date.now()) return null;
+    return {
+      role: row.role as 'guardian' | 'teacher',
+      schoolId: row.school_id as string,
+      scopeId: row.scope_id as string,
+      subjectId: row.subject_id as string,
+      expiresAt: row.expires_at as number,
+    };
+  }
+
+  // --- ACUSES ---
+  saveAck(schoolId: string, studentId: string, ack: AckRecord) {
+    this.db
+      .prepare(`
+        INSERT INTO device_acks (school_id, student_id, locked, reason, locked_until, quality, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(school_id, student_id) DO UPDATE SET
+          locked = excluded.locked,
+          reason = excluded.reason,
+          locked_until = excluded.locked_until,
+          quality = excluded.quality,
+          updated_at = excluded.updated_at
+      `)
+      .run(schoolId, studentId, ack.locked ? 1 : 0, ack.reason, ack.lockedUntil, ack.quality, Date.now());
   }
 
   getClassroomAcks(schoolId: string, classroomId: string) {
-    const stmt = this.db.prepare(`
-      SELECT
-        s.student_id,
-        s.name as student_name,
-        s.device_id,
-        a.locked,
-        a.reason,
-        a.locked_until,
-        a.quality,
-        a.updated_at
-      FROM classroom_students cs
-      JOIN students s ON s.student_id = cs.student_id AND s.school_id = cs.school_id
-      LEFT JOIN device_acks a ON a.device_id = s.device_id
-      WHERE cs.school_id = ? AND cs.classroom_id = ?
-      ORDER BY s.student_id ASC
-    `);
-    return stmt.all(schoolId, classroomId) as Array<{
-      student_id: string;
-      student_name: string;
-      device_id: string;
-      locked: number | null;
-      reason: string | null;
-      locked_until: number | null;
-      quality: string | null;
-      updated_at: number | null;
-    }>;
+    const rows = this.db
+      .prepare(`
+        SELECT s.student_id, s.device_key_kid, a.locked, a.reason, a.locked_until, a.quality, a.updated_at
+        FROM classroom_students cs
+        JOIN students s ON s.student_id = cs.student_id AND s.school_id = cs.school_id
+        LEFT JOIN device_acks a ON a.student_id = s.student_id AND a.school_id = s.school_id
+        WHERE cs.school_id = ? AND cs.classroom_id = ?
+        ORDER BY s.student_id ASC
+      `)
+      .all(schoolId, classroomId) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      studentId: r.student_id as string,
+      deviceEnrolled: r.device_key_kid !== null,
+      locked: r.locked === null ? null : r.locked === 1,
+      reason: (r.reason as string | null) ?? null,
+      lockedUntil: (r.locked_until as number | null) ?? null,
+      quality: (r.quality as string | null) ?? null,
+      updatedAt: (r.updated_at as number | null) ?? null,
+    }));
   }
 }
-
-// Instancia singleton para el backend
-export const db = new Database();

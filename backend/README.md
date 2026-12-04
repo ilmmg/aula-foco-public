@@ -26,87 +26,103 @@ a [`core/`](../core) y se ejecuta en el dispositivo del alumno.
 ```bash
 npm install
 npm run check
-npm start
+npm test
+npm run dev
 ```
 
-El servidor escucha en `http://localhost:3000`. El endpoint de salud es:
+`npm run dev` arranca con `--dev`: si faltan `AF_ENCRYPTION_KEY` y
+`AF_PEPPER_KEY`, usa claves de desarrollo **fijas y públicas**, permite CORS
+desde `http://localhost:5173` y crea la escuela `escuela-demo` con el aula
+`aula-101`. Nunca usarlo con datos reales.
+
+El servidor escucha en `http://localhost:3000`:
 
 ```bash
 curl http://localhost:3000/health
 ```
 
-Una base nueva crea automáticamente:
+## Producción
 
-- escuela de demo: `escuela-demo`;
-- aula de demo: `aula-101`, llamada `5to Grado A`.
+`npm start` **no arranca** sin las dos claves. Generar cada una con:
 
-La inicialización de demo es útil para desarrollo, pero debe desactivarse o
-reemplazarse por un proceso de provisión explícito antes de producción.
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+Guardarlas fuera del repositorio (gestor de secretos del despliegue) y con una
+copia de resguardo: sin `AF_ENCRYPTION_KEY` no se pueden abrir las claves de
+escuela, y sin `AF_PEPPER_KEY` el mismo alumno recibiría otro seudónimo.
 
 ## Configuración
 
 | Variable | Por defecto | Descripción |
 |---|---:|---|
+| `AF_ENCRYPTION_KEY` | — (obligatoria) | 32 bytes en base64url. Sella las claves privadas en la base (AES-256-GCM). |
+| `AF_PEPPER_KEY` | — (obligatoria) | 32 bytes en base64url, distinta de la anterior. Deriva los seudónimos (HMAC-SHA256). |
+| `AF_CORS_ORIGINS` | ninguno | Orígenes permitidos, separados por coma. Vacío: sin CORS (misma origen o proxy). |
 | `PORT` | `3000` | Puerto HTTP y WebSocket. |
-| `DB_PATH` | `./data/aulafoco.db` | Archivo SQLite persistente. |
-
-Ejemplo:
+| `DB_PATH` | `./data/aulafoco.db` | Archivo SQLite. Un solo proceso escribe en él. |
 
 ```powershell
-$env:PORT = "3000"
+$env:AF_ENCRYPTION_KEY = "<43 caracteres>"
+$env:AF_PEPPER_KEY = "<43 caracteres>"
 $env:DB_PATH = "C:\var\lib\aulafoco\aulafoco.db"
 npm start
 ```
 
 ## Superficies expuestas
 
-| Superficie | Ruta | Propósito |
+| Superficie | Ruta | Autenticación |
 |---|---|---|
-| HTTP | `/health` | Liveness básico. |
-| HTTP | `/api/*` | Escuelas, enrolamiento, padrones, sincronización, relay y acuses. |
-| WebSocket | `/ws?deviceId=...` | Sincronización en tiempo real con un dispositivo enrolado. |
+| HTTP | `/health` | Ninguna. |
+| HTTP | `/api/schools/…` (altas y tickets) | **Ninguna en el MVP**: solo red de la escuela. |
+| HTTP | `/api/enroll` | Ticket presencial y prueba de posesión de la clave. |
+| HTTP | `/api/auth/*` | Desafío firmado con la clave del tutor o docente. |
+| HTTP | `/api/grants`, `/api/revocations`, `/api/commands`, `…/status` | Sesión de tutor o docente. |
+| WebSocket | `/ws` | Desafío firmado con la clave del dispositivo. |
 
 La referencia completa está en [`../docs/api-backend.md`](../docs/api-backend.md).
 
 ## Persistencia
 
-SQLite contiene:
+SQLite contiene, **sin datos personales**:
 
-- escuelas y claves P-256 del prototipo;
-- alumnos y dispositivos;
-- tutores y padrón firmado;
-- aulas, docentes, alumnos y padrón firmado;
-- últimas declaraciones de cada tutor;
-- órdenes recibidas;
-- último acuse de cada dispositivo.
+- escuelas, con sus claves privadas selladas;
+- alumnos (seudónimo) y la clave pública de su único dispositivo;
+- tickets de enrolamiento (solo su hash) y sesiones de operadores (solo su hash);
+- tutores y docentes (ID opaco y clave pública) y los padrones firmados;
+- aulas, últimas declaraciones de tutores y órdenes recibidas;
+- último acuse de cada alumno.
 
-Las claves privadas se almacenan actualmente como JWK JSON dentro de SQLite.
-Esto es aceptable únicamente para desarrollo local controlado. En producción
-deben vivir en KMS/HSM o en un servicio de firma dedicado; la base no debe
-contener material privado exportable.
+El esquema se versiona con `PRAGMA user_version` (`src/migrate.ts`). Al
+arrancar sobre una base del MVP anterior, la migración `0002_zero_pii` borra los
+nombres, sella las claves privadas y obliga a re-enrolar los teléfonos (antes no
+tenían clave). Conviene respaldar el archivo antes de actualizar.
 
 ## Flujo mínimo de integración
 
 1. Crear o seleccionar una escuela.
-2. Enrolar un dispositivo de alumno y entregar el objeto `qrData`.
-3. Crear un aula y asociar docentes y alumnos.
-4. Asociar tutores con su JWK público; el backend genera el padrón firmado.
-5. Solicitar `POST /api/time-sync` para obtener una atestación `af-time+jws`.
-6. Relevar grants/revocaciones de tutor y comandos docentes.
-7. El dispositivo ingiere los tokens con `@aulafoco/core`.
-8. El dispositivo informa su `Decision` mediante `POST /api/acks` o WebSocket.
+2. Dar de alta al alumno con el ID interno de la escuela; guardar el nombre
+   visible solo en el archivo local de alias.
+3. Emitir un ticket de enrolamiento y mostrarlo como QR presencial.
+4. El teléfono genera su clave, se enrola con el ticket y abre el WebSocket
+   respondiendo el desafío.
+5. Crear el aula, registrar tutores y docentes con su JWK público y agregar
+   alumnos al aula.
+6. Tutores y docentes inician sesión por desafío firmado y envían
+   autorizaciones, revocaciones y órdenes al relay.
+7. El teléfono ingiere los tokens con `@aulafoco/core` y manda su `Decision`
+   como `ack` por el WebSocket.
 
 ## Limitaciones conocidas del MVP
 
-- No hay autenticación ni autorización de operadores.
-- CORS está abierto (`*`).
-- No hay rate limiting, cuotas, paginación ni auditoría inmutable.
-- Los tokens recibidos por relay se parsean para clasificar y almacenar, pero la
-  validación criptográfica y de alcance debe ejecutarse en el dispositivo con
-  el estado de enrolamiento.
-- El WebSocket usa `deviceId` como identificador de conexión; no es una
-  credencial.
-- El backend arranca datos de demo automáticamente.
-- No existe todavía una suite propia de pruebas HTTP/WebSocket.
+- La administración escolar no tiene autenticación.
+- Las claves privadas están selladas, pero `AF_ENCRYPTION_KEY` vive en el
+  proceso; la firma en KMS/HSM queda para el Sprint 7.
+- Los límites de peticiones y los desafíos viven en memoria: sirven para un solo
+  proceso.
+- No hay auditoría inmutable ni paginación.
+- La app móvil actual usa el enrolamiento anterior y no funciona con este
+  backend hasta el Sprint 2.
 
-No exponer este servicio directamente a Internet hasta resolver estos puntos.
+No exponer la administración a Internet hasta resolver estos puntos.

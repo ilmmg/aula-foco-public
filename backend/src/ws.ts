@@ -1,147 +1,158 @@
-import { WebSocket, WebSocketServer } from 'ws';
-import type { IncomingMessage } from 'node:http';
-import { db } from './db.ts';
+import { WebSocket, WebSocketServer, type RawData } from 'ws';
+import type { IncomingMessage, Server } from 'node:http';
+import type { Database } from './db.ts';
+import { verifyDeviceAuth } from './auth/device.ts';
+import { randomNonce } from './crypto/es256.ts';
+import { TokenBuckets } from './middleware/rate-limit.ts';
+import { CLOSE, encodeServerMessage, parseClientMessage, type ServerMessage } from './ws-protocol.ts';
 
 interface DeviceClient {
   readonly ws: WebSocket;
   readonly deviceId: string;
   readonly studentId: string;
   readonly schoolId: string;
+  readonly messages: TokenBuckets;
+}
+
+export interface HubOptions {
+  /** Tiempo para responder el desafío antes de cerrar con 4003. */
+  readonly authTimeoutMs?: number;
+}
+
+function studentKey(schoolId: string, studentId: string) {
+  return `${schoolId}\u0000${studentId}`;
 }
 
 export class WebSocketHub {
   private wss: WebSocketServer | null = null;
-  private clientsByDevice = new Map<string, DeviceClient>();
-  private clientsByStudent = new Map<string, Set<DeviceClient>>();
+  /** Un dispositivo por alumno: una conexión nueva del mismo alumno reemplaza a la anterior. */
+  private clientsByStudent = new Map<string, DeviceClient>();
+  private connectionsPerIp = new TokenBuckets({ capacity: 20, refillPerSecond: 0.5 });
+  private readonly authTimeoutMs: number;
+  private readonly db: Database;
 
-  init(server: any) {
-    this.wss = new WebSocketServer({ server, path: '/ws' });
+  constructor(db: Database, options: HubOptions = {}) {
+    this.db = db;
+    this.authTimeoutMs = options.authTimeoutMs ?? 10_000;
+  }
 
-    this.wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
-      this.handleConnection(ws, req);
-    });
+  init(server: Server) {
+    // maxPayload corta en la capa de transporte; el esquema limita cada mensaje a 1 KB.
+    this.wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
+    this.wss.on('connection', (ws: WebSocket, req: IncomingMessage) => this.handleConnection(ws, req));
+  }
+
+  close() {
+    for (const client of this.wss?.clients ?? []) client.terminate();
+    this.wss?.close();
+  }
+
+  private send(ws: WebSocket, message: ServerMessage) {
+    if (ws.readyState === WebSocket.OPEN) ws.send(encodeServerMessage(message));
   }
 
   private handleConnection(ws: WebSocket, req: IncomingMessage) {
-    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
-    const deviceId = url.searchParams.get('deviceId');
-
-    if (!deviceId) {
-      ws.close(4000, 'deviceId requerido');
+    const ip = req.socket.remoteAddress ?? 'unknown';
+    if (!this.connectionsPerIp.take(ip)) {
+      ws.close(CLOSE.RATE_LIMITED, 'Demasiadas conexiones');
       return;
     }
 
-    const student = db.getStudentByDevice(deviceId);
-    if (!student) {
-      ws.close(4001, 'Dispositivo no enrolado');
-      return;
-    }
+    const nonce = randomNonce();
+    let client: DeviceClient | null = null;
+    const timer = setTimeout(() => {
+      if (!client) ws.close(CLOSE.AUTH_TIMEOUT, 'Desafío sin responder');
+    }, this.authTimeoutMs);
 
-    const client: DeviceClient = {
-      ws,
-      deviceId,
-      studentId: student.studentId,
-      schoolId: student.schoolId,
-    };
+    this.send(ws, { type: 'challenge', v: 1, nonce });
 
-    this.clientsByDevice.set(deviceId, client);
-    if (!this.clientsByStudent.has(student.studentId)) {
-      this.clientsByStudent.set(student.studentId, new Set());
-    }
-    this.clientsByStudent.get(student.studentId)!.add(client);
+    ws.on('message', (data: RawData, isBinary: boolean) => {
+      const parsed = parseClientMessage(data, isBinary);
+      if (!parsed.ok) {
+        ws.close(CLOSE.PROTOCOL_VIOLATION, parsed.error);
+        return;
+      }
+      const msg = parsed.value;
 
-    // Enviar paquete inicial de sincronización al conectar
-    this.sendInitialSync(client);
-
-    ws.on('message', (data: string | Buffer) => {
-      try {
-        const msg = JSON.parse(data.toString());
-        if (msg.type === 'ack') {
-          db.saveAck(
-            deviceId,
-            student.studentId,
-            Boolean(msg.locked),
-            String(msg.reason ?? 'UNKNOWN'),
-            msg.lockedUntil ? Number(msg.lockedUntil) : null,
-            String(msg.quality ?? 'none'),
-          );
-        } else if (msg.type === 'ping') {
-          ws.send(JSON.stringify({ type: 'pong', t: Date.now() }));
+      if (!client) {
+        if (msg.type !== 'auth') {
+          ws.close(CLOSE.PROTOCOL_VIOLATION, 'Primero hay que responder el desafío');
+          return;
         }
-      } catch (err) {
-        console.error('Error procesando mensaje WS:', err);
+        const student = verifyDeviceAuth(this.db, nonce, msg.deviceId, msg.sig);
+        if (!student) {
+          ws.close(CLOSE.AUTH_FAILED, 'Autenticación del dispositivo fallida');
+          return;
+        }
+        clearTimeout(timer);
+        client = {
+          ws,
+          deviceId: msg.deviceId,
+          studentId: student.studentId,
+          schoolId: student.schoolId,
+          messages: new TokenBuckets({ capacity: 20, refillPerSecond: 1 }),
+        };
+        const key = studentKey(client.schoolId, client.studentId);
+        const previous = this.clientsByStudent.get(key);
+        if (previous) previous.ws.close(CLOSE.REPLACED, 'Otra conexión del mismo dispositivo');
+        this.clientsByStudent.set(key, client);
+        this.sendInitialSync(client);
+        return;
+      }
+
+      if (!client.messages.take('m')) {
+        ws.close(CLOSE.RATE_LIMITED, 'Demasiados mensajes');
+        return;
+      }
+      if (msg.type === 'auth') {
+        ws.close(CLOSE.PROTOCOL_VIOLATION, 'El dispositivo ya está autenticado');
+      } else if (msg.type === 'ack') {
+        // La identidad sale de la clave autenticada, nunca del mensaje.
+        this.db.saveAck(client.schoolId, client.studentId, msg);
+      } else {
+        this.send(ws, { type: 'pong', t: Date.now() });
       }
     });
 
+    // Errores del socket (por ejemplo, un mensaje de más de maxPayload): se cierra esta conexión,
+    // nunca se propagan; sin este manejador, el evento sin atender tiraría abajo el proceso.
+    ws.on('error', () => ws.terminate());
+
     ws.on('close', () => {
-      this.clientsByDevice.delete(deviceId);
-      const studentClients = this.clientsByStudent.get(student.studentId);
-      if (studentClients) {
-        studentClients.delete(client);
-        if (studentClients.size === 0) {
-          this.clientsByStudent.delete(student.studentId);
-        }
-      }
+      clearTimeout(timer);
+      if (!client) return;
+      const key = studentKey(client.schoolId, client.studentId);
+      if (this.clientsByStudent.get(key) === client) this.clientsByStudent.delete(key);
     });
   }
 
   private sendInitialSync(client: DeviceClient) {
     const tokens: string[] = [];
-
-    // 1. Padrón de tutores
-    const guardianRoster = db.getGuardianRoster(client.schoolId, client.studentId);
+    const guardianRoster = this.db.getGuardianRoster(client.schoolId, client.studentId);
     if (guardianRoster) tokens.push(guardianRoster);
-
-    // 2. Padrones de aula a las que pertenece
-    const classroomIds = db.getClassroomsForStudent(client.schoolId, client.studentId);
+    const classroomIds = this.db.getClassroomsForStudent(client.schoolId, client.studentId);
     for (const cid of classroomIds) {
-      const cr = db.getClassroomRoster(client.schoolId, cid);
-      if (cr) tokens.push(cr);
+      const roster = this.db.getClassroomRoster(client.schoolId, cid);
+      if (roster) tokens.push(roster);
     }
-
-    // 3. Declaraciones de tutores (grants/revocations)
-    const statements = db.getGuardianStatementsForStudent(client.schoolId, client.studentId);
-    for (const stmt of statements) {
-      tokens.push(stmt);
-    }
-
-    // 4. Comandos de bloqueo activos
-    for (const cid of classroomIds) {
-      const cmds = db.getActiveCommandsForClassroom(client.schoolId, cid);
-      for (const cmd of cmds) {
-        tokens.push(cmd);
-      }
-    }
-
-    // Envía todos los tokens para ingest
-    if (tokens.length > 0) {
-      client.ws.send(JSON.stringify({ type: 'sync', tokens }));
-    }
+    tokens.push(...this.db.getGuardianStatementsForStudent(client.schoolId, client.studentId));
+    for (const cid of classroomIds) tokens.push(...this.db.getActiveCommandsForClassroom(client.schoolId, cid));
+    this.send(client.ws, { type: 'sync', tokens });
   }
 
-  sendToDevice(deviceId: string, token: string) {
-    const client = this.clientsByDevice.get(deviceId);
-    if (client && client.ws.readyState === WebSocket.OPEN) {
-      client.ws.send(JSON.stringify({ type: 'token', token }));
+  /** Cierra la conexión de un dispositivo cuya clave fue reemplazada por un re-enrolamiento. */
+  revokeDevice(deviceId: string) {
+    for (const client of this.clientsByStudent.values()) {
+      if (client.deviceId === deviceId) client.ws.close(CLOSE.DEVICE_REVOKED, 'Clave de dispositivo revocada');
     }
   }
 
   broadcastToStudent(schoolId: string, studentId: string, token: string) {
-    const clients = this.clientsByStudent.get(studentId);
-    if (!clients) return;
-    for (const client of clients) {
-      if (client.ws.readyState === WebSocket.OPEN) {
-        client.ws.send(JSON.stringify({ type: 'token', token }));
-      }
-    }
+    const client = this.clientsByStudent.get(studentKey(schoolId, studentId));
+    if (client) this.send(client.ws, { type: 'token', token });
   }
 
   broadcastToClassroom(schoolId: string, classroomId: string, token: string) {
-    const studentIds = db.getStudentsForClassroom(schoolId, classroomId);
-    for (const sid of studentIds) {
-      this.broadcastToStudent(schoolId, sid, token);
-    }
+    for (const sid of this.db.getStudentsForClassroom(schoolId, classroomId)) this.broadcastToStudent(schoolId, sid, token);
   }
 }
-
-export const wsHub = new WebSocketHub();
