@@ -4,11 +4,7 @@
     "slug": "aula-foco-student",
     "version": "0.1.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "backgroundColor": "#4f46e5"
-    },
     "android": {
       "package": "com.aulafoco.student",
       "adaptiveIcon": {
@@ -23,6 +19,12 @@
       ]
     },
     "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#4f46e5"
+        }
+      ],
       "./plugins/withAulaFocoNative.js"
     ]
   }

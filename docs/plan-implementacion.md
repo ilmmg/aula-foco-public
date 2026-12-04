@@ -190,7 +190,8 @@ hacerse en paralelo.
 **Objetivo.** Dejar listo lo que bloquea a los demás sprints: entitlement de
 Apple, licencia, Expo 58 y CI.
 
-**Avance (2026-12-04).** Licencia (D2) y CI hechos. El pedido del entitlement
+**Avance (2026-12-04).** Licencia (D2), CI, `android/` → `mobile/` (D1) y Expo 58
+(RN 0.88.1, React 19.3, TypeScript 6) hechos. El pedido del entitlement
 de Apple se **posterga** hasta tener Android funcionando (después del S2): se
 prioriza Android y el MVP no incluye iOS.
 
@@ -220,7 +221,7 @@ npx expo-doctor
 **Criterio de salida.**
 
 - [ ] Entitlement pedido y App Group creado. *Postergado: se pide al cerrar el S2.*
-- [ ] `npx expo prebuild --clean` genera Android e iOS sin errores.
+- [x] `npx expo prebuild --clean` genera Android sin errores (lo verifica el CI). iOS, cuando se retome.
 - [x] CI en verde para `core`, `backend`, `web` y `android`, con verificación de licencias.
 
 ### Sprint 1 — Núcleo en Kotlin (2–3 semanas)

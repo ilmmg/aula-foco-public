@@ -46,3 +46,8 @@ jobs:
         run: npm run check
       - name: Tests de backend y mobile
         run: npm run test:backend && npm run test:mobile
+      # Criterio del Sprint 0: el proyecto Android nativo se genera sin errores
+      # desde app.json y los config plugins.
+      - name: Prebuild Android (Expo)
+        working-directory: mobile
+        run: npx expo prebuild --platform android --clean --no-install
