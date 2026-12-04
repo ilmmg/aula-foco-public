@@ -1,0 +1,29 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.aulafoco'
+version = '0.1.0'
+
+android {
+  namespace "com.aulafoco.enforcement"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+  // El núcleo de decisión (core-kotlin, Sprint 1) se compila dentro de este módulo: es Kotlin puro,
+  // sin dependencias, y así no hace falta sumar un subproyecto JVM al build de Android.
+  sourceSets {
+    main {
+      java.srcDirs += file("${projectDir}/../../../../core-kotlin/src/main/kotlin")
+    }
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  // La misma versión que ya trae React Native 0.88 (libs.versions.toml).
+  implementation 'com.squareup.okhttp3:okhttp:4.9.2'
+  implementation 'androidx.core:core:1.17.0'
+}

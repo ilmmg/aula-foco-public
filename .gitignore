@@ -10,3 +10,6 @@ data/
 mobile/android/
 mobile/ios/
 mobile/.expo/
+# Salidas de Gradle de los módulos nativos locales
+mobile/modules/*/android/build/
+mobile/modules/*/android/.cxx/

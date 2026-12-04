@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="aulafoco_accessibility_label">Aula Foco</string>
+  <string name="aulafoco_accessibility_description">Muestra la pantalla de pausa de clase cuando el docente lo ordena dentro del horario que autorizó el tutor. Solo ve qué app está al frente; nunca lee lo que hay en la pantalla.</string>
+  <string name="aulafoco_channel_name">Protección de Aula Foco</string>
+  <string name="aulafoco_notification_title">Aula Foco activo</string>
+  <string name="aulafoco_notification_text">Aplica las pausas de clase autorizadas por tu tutor.</string>
+</resources>
