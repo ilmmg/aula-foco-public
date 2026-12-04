@@ -188,6 +188,10 @@ Durations are estimates for one person. §8 shows what can run in parallel.
 **Goal.** Clear what blocks the other sprints: the Apple entitlement, the
 license, Expo 58, and CI.
 
+**Progress (2026-12-04).** License (D2) and CI are done. The Apple entitlement
+request is **deferred** until Android works (after S2): Android comes first and
+the MVP does not include iOS.
+
 | File / task | Action | Purpose |
 |---|---|---|
 | Apple Developer portal | Request *Family Controls (Distribution)* for `com.aulafoco.student` and each extension: `.DeviceActivityMonitor`, `.ShieldConfiguration`, `.ShieldAction`. Create the App Group `group.com.aulafoco.student` | Sprint 5 critical path |
@@ -213,9 +217,9 @@ npx expo-doctor
 
 **Exit criteria.**
 
-- [ ] Entitlement requested and App Group created.
+- [ ] Entitlement requested and App Group created. *Deferred: requested when S2 closes.*
 - [ ] `npx expo prebuild --clean` generates Android and iOS without errors.
-- [ ] CI green for `core`, `backend`, and `web`.
+- [x] CI green for `core`, `backend`, `web`, and `android`, with license checks.
 
 ### Sprint 1 — Core in Kotlin (2–3 weeks)
 
@@ -504,6 +508,10 @@ flowchart LR
 
 - **One person:** 17 to 20 weeks, in the order S0 → S1 → S3 → S2 → S4 → S5 →
   S6 → S7.
+- **Decision of 2026-12-04: Android first.** The MVP is Android with direct
+  install (D5). The Apple entitlement is requested when S2 closes; since Apple
+  takes weeks to approve it, S5 starts at least that much later. S4 (Swift
+  core) does not need it and can go earlier.
 - **Two people:** 11 to 13 weeks. Person A: S1 → S2. Person B: S3 → S4 → S5.
   Together: S6 and S7.
 - The Sprint 3 challenge protocol is defined up front, so Sprints 2 and 5 can
@@ -517,14 +525,16 @@ flowchart LR
 | D2 | Aula Foco license | **Decided (2026-12-04): Apache-2.0.** See [`LICENSE`](../../LICENSE) and [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md). Only patterns are taken from AGPL/GPL repos |
 | D3 | iOS authorization mode | `.child` with Family Sharing: the guardian approves from their device and the student cannot remove the app. `.individual` as a fallback, with revocation detection |
 | D4 | Immediate iOS commands with the app closed | Silent APNs push, or limit to scheduled locks with `nbf` |
-| D5 | Android distribution | Play Store (no "restricted settings" step, but subject to the `AccessibilityService` policy) or direct install (with that step) |
+| D5 | Android distribution | **Decided (2026-12-04): direct install (APK) for the MVP.** Onboarding includes the "Allow restricted settings" step (Android 13+); it needs our own signing key kept outside the repo and a download and update channel. Play Store is reconsidered after the pilot |
 | D6 | Dynamic attendance QR | Do not add it: it introduces presence data that is not collected today |
 
 ## 10. Risks
 
 | Risk | Mitigation |
 |---|---|
-| Google Play restricts `AccessibilityService` outside accessibility use | Play Console declaration, prominent disclosure in onboarding, and a direct-install fallback (D5) |
+| Google Play restricts `AccessibilityService` outside accessibility use | Does not affect the MVP: it ships by direct install (D5). If it later goes to Play: Play Console declaration and prominent disclosure in onboarding |
+| Google's mandatory developer verification for apps installed outside Play (announced for 2026–2027, rolled out by country) | Before the pilot, confirm whether it applies in Argentina and, if so, register the developer identity and package name. Without it, certified phones could reject the APK |
+| Play Protect may warn about or stop an APK that requests accessibility | Always sign with the same key, explain the warning in onboarding, and test it on the pilot phones |
 | Android 16 Advanced Protection mode may disable accessibility services that are not accessibility tools | Detect it and report `ACCESSIBILITY_OFF`; document it for families |
 | Vendors that kill background services (Xiaomi, Samsung, …) | Onboarding step 3 and testing on those devices (Sprint 2) |
 | `DeviceActivity` requires segments of at least 15 min | Shorter sessions only apply with the app open; the teacher sees it in the acknowledgement |
