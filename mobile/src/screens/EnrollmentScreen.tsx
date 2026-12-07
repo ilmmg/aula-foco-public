@@ -71,7 +71,7 @@ export function EnrollmentScreen({ onEnrolled }: { onEnrolled: (status: Status) 
         <Text style={s.cardTitle}>Sin cámara</Text>
         <Text style={s.body}>Pegá el texto del QR. Si no trae la dirección del servidor, completala abajo.</Text>
         <TextInput style={[s.input, { minHeight: 80 }]} multiline value={pasted} onChangeText={setPasted} placeholder='{"v":1,"schoolId":"…"}' />
-        <TextInput style={s.input} value={serverUrl} onChangeText={setServerUrl} autoCapitalize="none" keyboardType="url" placeholder="http://192.168.0.10:5173" />
+        <TextInput style={s.input} value={serverUrl} onChangeText={setServerUrl} autoCapitalize="none" keyboardType="url" placeholder="http://192.0.2.10:5173" />
         <TouchableOpacity style={s.buttonSecondary} onPress={() => enrollWith(pasted)} disabled={busy || !pasted}>
           <Text style={s.buttonSecondaryText}>Enrolar con el texto</Text>
         </TouchableOpacity>

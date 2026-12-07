@@ -5,8 +5,8 @@ import { parseEnrollmentQr, QrError } from '../src/qr.ts';
 const ticket = 'A'.repeat(31) + 'b';
 
 test('QR válido, con y sin URL', () => {
-  const qr = parseEnrollmentQr(JSON.stringify({ v: 1, schoolId: 'escuela-demo', studentId: 'sY3M_dmjdvIcfcDkr2cbSlg', ticket, url: 'http://192.168.0.10:5173/' }));
-  assert.deepEqual(qr, { schoolId: 'escuela-demo', studentId: 'sY3M_dmjdvIcfcDkr2cbSlg', ticket, url: 'http://192.168.0.10:5173' });
+  const qr = parseEnrollmentQr(JSON.stringify({ v: 1, schoolId: 'escuela-demo', studentId: 'sY3M_dmjdvIcfcDkr2cbSlg', ticket, url: 'http://192.0.2.10:5173/' }));
+  assert.deepEqual(qr, { schoolId: 'escuela-demo', studentId: 'sY3M_dmjdvIcfcDkr2cbSlg', ticket, url: 'http://192.0.2.10:5173' });
   assert.equal(parseEnrollmentQr(JSON.stringify({ v: 1, schoolId: 'e', studentId: 's', ticket })).url, null);
 });
 

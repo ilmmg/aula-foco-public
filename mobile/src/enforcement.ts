@@ -78,6 +78,6 @@ export const REASON_TEXT: Record<DecisionReason, string> = {
   SESSION_EXPIRED: 'La última pausa ya terminó.',
   NO_GUARDIAN_ROSTER: 'La escuela todavía no cargó a tus tutores.',
   NO_AUTHORIZATION: 'Tus tutores todavía no autorizaron pausas.',
-  REVOKED_BY_GUARDIAN: 'Tu tutor se opuso a las pausas (art. 641 CCyC): el teléfono queda libre.',
+  REVOKED_BY_GUARDIAN: 'Tu tutor se opuso a las pausas: el teléfono queda libre.',
   OUTSIDE_AUTHORIZED_WINDOW: 'El docente pidió una pausa, pero estás fuera del horario que autorizó tu tutor.',
 };
