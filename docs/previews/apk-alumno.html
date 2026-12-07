@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aula Foco Alumno — Vista previa del APK</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    .top-nav {
+      background-color: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 10px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+    }
+    .top-nav a {
+      color: #4f46e5;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .top-nav a:hover { text-decoration: underline; }
+    .top-nav-links {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid #e2e8f0;
+      margin-bottom: 20px;
+    }
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .pill-primary {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background-color: #4f46e5;
+      color: #ffffff;
+    }
+    .pkg-id {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: #64748b;
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .header p {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: #475569;
+    }
+    .btn-outline {
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      background-color: #ffffff;
+      color: #0f172a;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-outline:hover { background-color: #f1f5f9; }
+    .mobile-tabs {
+      display: flex;
+      overflow-x: auto;
+      white-space: nowrap;
+      gap: 8px;
+      padding-bottom: 8px;
+      margin-bottom: 16px;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (min-width: 768px) {
+      .mobile-tabs { display: none; }
+      .layout { grid-template-columns: 5fr 7fr; }
+    }
+    .phone-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .phone-shell {
+      width: 100%;
+      max-width: 360px;
+      border-radius: 34px;
+      padding: 10px;
+      background-color: #1e293b;
+      border: 1px solid #334155;
+      box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.35);
+    }
+    .phone-viewport {
+      width: 100%;
+      height: 670px;
+      border-radius: 26px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid #0f172a;
+      background-color: #f8fafc;
+    }
+    .android-statusbar {
+      padding: 8px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      user-select: none;
+      flex-shrink: 0;
+    }
+    .notch-pill {
+      width: 64px;
+      height: 14px;
+      border-radius: 999px;
+      background-color: rgba(15, 23, 42, 0.16);
+      margin: 0 auto;
+    }
+    .notif-shade {
+      margin: 4px 12px;
+      border-radius: 12px;
+      padding: 12px;
+      border: 1px solid #cbd5e1;
+      background-color: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+      flex-shrink: 0;
+    }
+    .notif-shade.hidden { display: none; }
+    .phone-screen {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+    .android-navbar {
+      padding: 10px 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .nav-pill {
+      width: 112px;
+      height: 4px;
+      border-radius: 999px;
+      background-color: #94a3b8;
+    }
+    .toast {
+      margin-top: 12px;
+      min-height: 24px;
+      font-size: 12px;
+      font-weight: 500;
+      text-align: center;
+      color: #475569;
+    }
+    .aside {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .panel {
+      background-color: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .desktop-picker { display: none; }
+    @media (min-width: 768px) {
+      .desktop-picker { display: block; }
+    }
+    .panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .panel-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .muted {
+      font-size: 12px;
+      color: #64748b;
+    }
+    .tab-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (min-width: 1024px) {
+      .tab-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    .screen-tab {
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid #e2e8f0;
+      background-color: #f8fafc;
+      color: #0f172a;
+      text-align: left;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .screen-tab.active {
+      background-color: #4f46e5;
+      color: #ffffff;
+      border-color: #4f46e5;
+    }
+    .check-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      font-size: 12px;
+    }
+    @media (min-width: 560px) {
+      .check-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .check-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+      background-color: #f8fafc;
+      cursor: pointer;
+    }
+    .check-item input {
+      width: 16px;
+      height: 16px;
+      accent-color: #4f46e5;
+      cursor: pointer;
+    }
+    .divider-box {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #e2e8f0;
+    }
+    .btn-primary-sm {
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: none;
+      background-color: #4f46e5;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .select-box {
+      width: 100%;
+      margin-top: 6px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background-color: #ffffff;
+      color: #0f172a;
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+    .mode-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    @media (min-width: 560px) {
+      .mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .tag {
+      padding: 3px 8px;
+      border-radius: 6px;
+      background-color: #f8fafc;
+      border: 1px solid #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: #475569;
+    }
+  </style>
+</head>
+<body>
+  <div class="top-nav">
+    <div class="top-nav-links">
+      <a href="./index.html">← Todas las vistas previas</a>
+      <a href="./web-interfaces.html">Ver interfaces Web / PWA (Escuela, Tutor, Docente) →</a>
+    </div>
+    <span class="muted">Archivo estático 100 % offline</span>
+  </div>
+
+  <div class="container">
+    <header class="header">
+      <div>
+        <div class="badge-row">
+          <span class="pill-primary">APK v0.1.0 · PR #8</span>
+          <span class="pkg-id">com.aulafoco.student</span>
+        </div>
+        <h1>Aula Foco Alumno — Vista previa de la interfaz APK</h1>
+        <p>Simulación fiel construida desde las pantallas React Native y el overlay nativo Kotlin de <code style="font-size:12px;">feat/sprint2-android-enforcement</code>.</p>
+      </div>
+      <button id="btn-reset" type="button" class="btn-outline">Reiniciar flujo</button>
+    </header>
+
+    <nav aria-label="Pantallas de la app" class="mobile-tabs">
+      <button data-screen-tab="enroll" class="screen-tab">1. Enrolamiento</button>
+      <button data-screen-tab="step1" class="screen-tab">2. Paso 1</button>
+      <button data-screen-tab="step2" class="screen-tab">3. Paso 2</button>
+      <button data-screen-tab="step3" class="screen-tab">4. Paso 3</button>
+      <button data-screen-tab="dashboard" class="screen-tab">5. Panel principal</button>
+      <button data-screen-tab="lock" class="screen-tab">6. Pausa de clase</button>
+    </nav>
+
+    <div class="layout">
+      <section class="phone-col">
+        <div class="phone-shell">
+          <div id="phone-viewport" class="phone-viewport">
+            <div id="android-statusbar" class="android-statusbar">
+              <span id="statusbar-time" style="font-variant-numeric: tabular-nums;">10:42</span>
+              <div class="notch-pill"></div>
+              <div style="display:flex; gap:6px; font-size:12px;">
+                <span>5G</span>
+                <span>92%</span>
+              </div>
+            </div>
+
+            <div id="notification-shade" class="notif-shade hidden">
+              <div style="display:flex; justify-content:space-between; gap:8px; margin-bottom:4px;">
+                <span style="font-size:12px; font-weight:600; color:#4f46e5;">Notificación fija (Android)</span>
+                <span style="font-size:12px; color:#64748b;">ahora</span>
+              </div>
+              <div style="font-size:12px; font-weight:700; color:#0f172a;">Aula Foco activo</div>
+              <div style="font-size:12px; color:#475569;">Aplica las pausas de clase autorizadas por tu tutor.</div>
+            </div>
+
+            <div id="phone-screen" class="phone-screen"></div>
+
+            <div id="android-navbar" class="android-navbar">
+              <div id="android-nav-pill" class="nav-pill"></div>
+            </div>
+          </div>
+        </div>
+        <div id="action-toast" class="toast"></div>
+      </section>
+
+      <aside class="aside">
+        <div class="panel desktop-picker">
+          <div class="panel-header">
+            <h2 class="panel-title">Pantallas de la aplicación</h2>
+            <span class="muted">Podés tocar los botones dentro del teléfono</span>
+          </div>
+          <div class="tab-grid">
+            <button data-screen-tab="enroll" class="screen-tab">1. Enrolamiento QR</button>
+            <button data-screen-tab="step1" class="screen-tab">2. Onboarding (Paso 1)</button>
+            <button data-screen-tab="step2" class="screen-tab">3. Onboarding (Paso 2)</button>
+            <button data-screen-tab="step3" class="screen-tab">4. Onboarding (Paso 3)</button>
+            <button data-screen-tab="dashboard" class="screen-tab">5. Panel principal</button>
+            <button data-screen-tab="lock" class="screen-tab">6. Pausa de clase</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header" style="padding-bottom:10px; border-bottom:1px solid #e2e8f0;">
+            <h2 class="panel-title">Simulador de estado del teléfono</h2>
+            <span id="current-source-badge" class="pkg-id">EnrollmentScreen.tsx</span>
+          </div>
+
+          <div class="check-grid">
+            <label class="check-item">
+              <span>Servicio de accesibilidad activo</span>
+              <input id="toggle-accessibility" type="checkbox" />
+            </label>
+            <label class="check-item">
+              <span>Android 13+ (ajustes restringidos)</span>
+              <input id="toggle-android13" type="checkbox" checked />
+            </label>
+            <label class="check-item">
+              <span>Notificaciones permitidas</span>
+              <input id="toggle-notifications" type="checkbox" />
+            </label>
+            <label class="check-item">
+              <span>Sin optimización de batería</span>
+              <input id="toggle-battery" type="checkbox" />
+            </label>
+            <label class="check-item">
+              <span>Teléfono revocado por la escuela</span>
+              <input id="toggle-revoked" type="checkbox" />
+            </label>
+            <label class="check-item">
+              <span>Mostrar notificación fija</span>
+              <input id="toggle-notif-banner" type="checkbox" />
+            </label>
+          </div>
+
+          <div id="ctrl-enroll-box" class="divider-box" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+            <span class="muted">Prueba rápida de enrolamiento sin cámara:</span>
+            <button id="btn-fill-sample-qr" type="button" class="btn-primary-sm">Rellenar QR de ejemplo</button>
+          </div>
+
+          <div id="ctrl-dashboard-box" class="divider-box">
+            <label for="select-reason" style="display:block; font-size:12px; font-weight:600; color:#475569;">
+              Motivo de decisión mostrado en el Panel principal (<code style="font-size:12px;">REASON_TEXT</code>):
+            </label>
+            <select id="select-reason" class="select-box">
+              <option value="NO_SESSION">NO_SESSION — No hay ninguna pausa de clase activa.</option>
+              <option value="NO_TRUSTED_TIME">NO_TRUSTED_TIME — Sincronizando la hora con la escuela.</option>
+              <option value="SESSION_PENDING">SESSION_PENDING — Hay una pausa programada para más tarde.</option>
+              <option value="SESSION_EXPIRED">SESSION_EXPIRED — La última pausa ya terminó.</option>
+              <option value="NO_GUARDIAN_ROSTER">NO_GUARDIAN_ROSTER — La escuela todavía no cargó a tus tutores.</option>
+              <option value="NO_AUTHORIZATION">NO_AUTHORIZATION — Tus tutores todavía no autorizaron pausas.</option>
+              <option value="REVOKED_BY_GUARDIAN">REVOKED_BY_GUARDIAN — Tu tutor se opuso a las pausas.</option>
+              <option value="OUTSIDE_AUTHORIZED_WINDOW">OUTSIDE_AUTHORIZED_WINDOW — Fuera del horario autorizado por tu tutor.</option>
+            </select>
+          </div>
+
+          <div id="ctrl-lock-box" class="divider-box">
+            <div style="font-size:12px; font-weight:600; color:#475569;">Modo de pantalla de pausa:</div>
+            <div class="mode-grid">
+              <button id="btn-lock-app" type="button" class="screen-tab">Dentro de la app (<code style="font-size:12px;">LockScreen.tsx</code>)</button>
+              <button id="btn-lock-overlay" type="button" class="screen-tab">Overlay sobre otras apps (<code style="font-size:12px;">LockOverlay.kt</code>)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3 id="notes-title" class="panel-title" style="margin-bottom:6px;">Sobre esta pantalla</h3>
+          <p id="notes-body" style="margin:0; font-size:13px; color:#475569; line-height:1.55;"></p>
+          <div class="tag-row">
+            <span class="tag">Paleta: #4f46e5 / #f8fafc / #0f172a</span>
+            <span class="tag">Ícono adaptativo: #4f46e5</span>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const REASON_TEXT = {
+        NO_SESSION: 'No hay ninguna pausa de clase activa.',
+        NO_TRUSTED_TIME: 'Sincronizando la hora con la escuela.',
+        SESSION_PENDING: 'Hay una pausa programada para más tarde.',
+        SESSION_EXPIRED: 'La última pausa ya terminó.',
+        NO_GUARDIAN_ROSTER: 'La escuela todavía no cargó a tus tutores.',
+        NO_AUTHORIZATION: 'Tus tutores todavía no autorizaron pausas.',
+        REVOKED_BY_GUARDIAN: 'Tu tutor se opuso a las pausas: el teléfono queda libre.',
+        OUTSIDE_AUTHORIZED_WINDOW: 'El docente pidió una pausa, pero estás fuera del horario que autorizó tu tutor.',
+      };
+
+      const SCREEN_META = {
+        enroll: {
+          source: 'EnrollmentScreen.tsx',
+          title: 'Enrolamiento inicial por QR (válido 15 min)',
+          note: 'Es la primera pantalla al abrir el APK. Permite escanear con la cámara el QR generado en la web escolar o pegar el payload JSON manualmente si la cámara no tiene permiso.',
+        },
+        step1: {
+          source: 'OnboardingScreen.tsx (Paso 1/3)',
+          title: 'Transparencia y consentimiento',
+          note: 'Explica en lenguaje claro al alumno qué puede y qué no puede hacer el docente, que llamar a emergencias siempre funciona y que la escuela no guarda su nombre.',
+        },
+        step2: {
+          source: 'OnboardingScreen.tsx (Paso 2/3)',
+          title: 'Activación de Accesibilidad y ajustes restringidos',
+          note: 'Guía para activar el servicio de accesibilidad. En Android 13+, al ser una APK instalada fuera de Play Store, muestra automáticamente la tarjeta con los pasos para habilitar "Permitir ajustes restringidos".',
+        },
+        step3: {
+          source: 'OnboardingScreen.tsx (Paso 3/3)',
+          title: 'Notificaciones, batería y verificación final',
+          note: 'Solicita permiso de notificaciones (para la notificación fija de protección) y excepción de optimización de batería antes de pasar al panel principal.',
+        },
+        dashboard: {
+          source: 'DashboardScreen.tsx',
+          title: 'Panel de estado del alumno',
+          note: 'Muestra la decisión local calculada por el núcleo en Kotlin (EngineStore), la calidad del reloj confiable y los datos del enrolamiento. Si se apaga accesibilidad o se revoca el teléfono, muestra alertas específicas.',
+        },
+        lock: {
+          source: 'LockScreen.tsx / LockOverlay.kt',
+          title: 'Pantalla de pausa de clase',
+          note: 'Cuando coinciden autorización del tutor, orden docente vigente y reloj confiable, aparece esta vista oscura. Dentro de la app se ve LockScreen.tsx (con cuenta regresiva); sobre otras apps se superpone el overlay nativo LockOverlay.kt (con botones de emergencia y marcador).',
+        },
+      };
+
+      const state = {
+        screen: 'enroll',
+        scanning: false,
+        pastedQr: '',
+        serverUrl: '',
+        accessibilityEnabled: false,
+        android13: true,
+        notificationsEnabled: false,
+        batteryOptimizationIgnored: false,
+        revoked: false,
+        showNotifBanner: false,
+        reason: 'NO_SESSION',
+        lockMode: 'app',
+        lockedUntil: Date.now() + 34 * 60 * 1000 + 59 * 1000,
+      };
+
+      const phoneViewport = document.getElementById('phone-viewport');
+      const statusBar = document.getElementById('android-statusbar');
+      const statusBarTime = document.getElementById('statusbar-time');
+      const navBar = document.getElementById('android-navbar');
+      const navPill = document.getElementById('android-nav-pill');
+      const notifShade = document.getElementById('notification-shade');
+      const phoneScreen = document.getElementById('phone-screen');
+      const actionToast = document.getElementById('action-toast');
+
+      const toggleAccessibility = document.getElementById('toggle-accessibility');
+      const toggleAndroid13 = document.getElementById('toggle-android13');
+      const toggleNotifications = document.getElementById('toggle-notifications');
+      const toggleBattery = document.getElementById('toggle-battery');
+      const toggleRevoked = document.getElementById('toggle-revoked');
+      const toggleNotifBanner = document.getElementById('toggle-notif-banner');
+      const selectReason = document.getElementById('select-reason');
+      const btnLockApp = document.getElementById('btn-lock-app');
+      const btnLockOverlay = document.getElementById('btn-lock-overlay');
+      const btnFillSampleQr = document.getElementById('btn-fill-sample-qr');
+      const btnReset = document.getElementById('btn-reset');
+      const sourceBadge = document.getElementById('current-source-badge');
+      const notesTitle = document.getElementById('notes-title');
+      const notesBody = document.getElementById('notes-body');
+
+      let toastTimer = null;
+      function showToast(msg) {
+        actionToast.textContent = msg;
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { actionToast.textContent = ''; }, 3200);
+      }
+
+      function el(tag, styles, text) {
+        const node = document.createElement(tag);
+        if (styles) Object.assign(node.style, styles);
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+
+      function makeCard(children) {
+        const card = el('div', {
+          backgroundColor: '#ffffff',
+          borderRadius: '14px',
+          padding: '16px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
+          border: '1px solid #e2e8f0',
+        });
+        children.forEach((c) => c && card.appendChild(c));
+        return card;
+      }
+
+      function makePrimaryBtn(label, onClick, disabled) {
+        const btn = el('button', {
+          backgroundColor: '#4f46e5',
+          color: '#ffffff',
+          borderRadius: '12px',
+          padding: '14px 16px',
+          fontWeight: '700',
+          fontSize: '15px',
+          border: 'none',
+          width: '100%',
+          cursor: disabled ? 'not-allowed' : 'pointer',
+          opacity: disabled ? '0.4' : '1',
+          textAlign: 'center',
+        }, label);
+        btn.type = 'button';
+        btn.disabled = Boolean(disabled);
+        if (!disabled && onClick) btn.addEventListener('click', onClick);
+        return btn;
+      }
+
+      function makeSecondaryBtn(label, onClick, disabled) {
+        const btn = el('button', {
+          backgroundColor: '#e0e7ff',
+          color: '#4f46e5',
+          borderRadius: '12px',
+          padding: '12px 16px',
+          fontWeight: '700',
+          fontSize: '14px',
+          border: 'none',
+          width: '100%',
+          cursor: disabled ? 'not-allowed' : 'pointer',
+          opacity: disabled ? '0.5' : '1',
+          textAlign: 'center',
+        }, label);
+        btn.type = 'button';
+        btn.disabled = Boolean(disabled);
+        if (!disabled && onClick) btn.addEventListener('click', onClick);
+        return btn;
+      }
+
+      function makeCheckRow(ok, label) {
+        const p = el('div', { fontSize: '14px', color: '#475569', lineHeight: '20px' });
+        const icon = el('span', {
+          color: ok ? '#059669' : '#b45309',
+          fontWeight: '700',
+          marginRight: '6px',
+        }, ok ? '✓' : '•');
+        p.appendChild(icon);
+        p.appendChild(document.createTextNode(label));
+        return p;
+      }
+
+      function renderEnroll() {
+        if (state.scanning) {
+          const wrap = el('div', {
+            flex: '1',
+            backgroundColor: '#000000',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            padding: '24px 20px 20px 20px',
+            minHeight: '100%',
+          });
+
+          wrap.appendChild(el('div', { color: '#e2e8f0', fontSize: '13px', textAlign: 'center' },
+            'Apuntá la cámara al código QR de la escuela'
+          ));
+
+          const reticleWrap = el('div', {
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '16px',
+          });
+
+          const reticle = el('div', {
+            width: '188px',
+            height: '188px',
+            borderRadius: '18px',
+            border: '2px solid #818cf8',
+            backgroundColor: 'rgba(79, 70, 229, 0.12)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            textAlign: 'center',
+            color: '#cbd5e1',
+            fontSize: '12px',
+          }, 'Vista previa de cámara (CameraView)');
+
+          const simScanBtn = makePrimaryBtn('Simular escaneo de QR válido', () => {
+            state.scanning = false;
+            state.screen = 'step1';
+            showToast('QR escaneado: avanza al Onboarding Paso 1.');
+            render();
+          });
+          simScanBtn.style.maxWidth = '240px';
+
+          reticleWrap.appendChild(reticle);
+          reticleWrap.appendChild(simScanBtn);
+
+          wrap.appendChild(reticleWrap);
+          wrap.appendChild(makeSecondaryBtn('Cancelar', () => {
+            state.scanning = false;
+            render();
+          }));
+          return wrap;
+        }
+
+        const scroll = el('div', { padding: '28px 20px 24px 20px', display: 'flex', flexDirection: 'column', gap: '16px' });
+        scroll.appendChild(el('div', { fontSize: '26px', fontWeight: '700', color: '#0f172a' }, 'Aula Foco'));
+        scroll.appendChild(el('div', { fontSize: '15px', color: '#475569', lineHeight: '21px' },
+          'Pedí en la escuela el QR de enrolamiento de este teléfono. Vale una sola vez y por 15 minutos.'
+        ));
+        scroll.appendChild(makePrimaryBtn('Escanear QR de la escuela', () => {
+          state.scanning = true;
+          render();
+        }));
+
+        const ta = document.createElement('textarea');
+        Object.assign(ta.style, {
+          border: '1px solid #cbd5e1', borderRadius: '10px', padding: '12px', fontSize: '14px',
+          backgroundColor: '#ffffff', color: '#0f172a', minHeight: '80px', resize: 'vertical',
+          width: '100%', boxSizing: 'border-box', fontFamily: 'inherit',
+        });
+        ta.placeholder = '{"v":1,"schoolId":"…"}';
+        ta.value = state.pastedQr;
+
+        const urlInput = document.createElement('input');
+        urlInput.type = 'url';
+        Object.assign(urlInput.style, {
+          border: '1px solid #cbd5e1', borderRadius: '10px', padding: '12px', fontSize: '14px',
+          backgroundColor: '#ffffff', color: '#0f172a', width: '100%', boxSizing: 'border-box',
+        });
+        urlInput.placeholder = 'http://192.0.2.10:5173';
+        urlInput.value = state.serverUrl;
+
+        let enrollTextBtn = null;
+        const syncEnrollBtn = () => {
+          const empty = !state.pastedQr.trim();
+          enrollTextBtn.disabled = empty;
+          enrollTextBtn.style.opacity = empty ? '0.5' : '1';
+          enrollTextBtn.style.cursor = empty ? 'not-allowed' : 'pointer';
+        };
+        enrollTextBtn = makeSecondaryBtn('Enrolar con el texto', () => {
+          if (!state.pastedQr.trim()) return;
+          state.screen = 'step1';
+          showToast('Enrolado con QR manual: avanza al Paso 1.');
+          render();
+        }, !state.pastedQr.trim());
+
+        ta.addEventListener('input', (e) => { state.pastedQr = e.target.value; syncEnrollBtn(); });
+        urlInput.addEventListener('input', (e) => { state.serverUrl = e.target.value; });
+
+        scroll.appendChild(makeCard([
+          el('div', { fontSize: '16px', fontWeight: '700', color: '#0f172a' }, 'Sin cámara'),
+          el('div', { fontSize: '14px', color: '#475569', lineHeight: '20px' }, 'Pegá el texto del QR. Si no trae la dirección del servidor, completala abajo.'),
+          ta,
+          urlInput,
+          enrollTextBtn,
+        ]));
+        return scroll;
+      }
+
+      function renderStep1() {
+        const scroll = el('div', { padding: '28px 20px 24px 20px', display: 'flex', flexDirection: 'column', gap: '16px' });
+        scroll.appendChild(el('div', { fontSize: '12px', fontWeight: '600', color: '#94a3b8', textTransform: 'uppercase' }, 'Paso 1 de 3'));
+        scroll.appendChild(el('div', { fontSize: '26px', fontWeight: '700', color: '#0f172a' }, 'Qué hace Aula Foco'));
+        scroll.appendChild(makeCard([
+          el('div', { fontSize: '14px', color: '#475569', lineHeight: '20px' },
+            'Durante la clase, tu docente puede pausar el teléfono solo dentro del horario que tu tutor autorizó con su firma. Si tu tutor se opone, no hay pausa.'
+          ),
+          el('div', { fontSize: '14px', color: '#475569', lineHeight: '20px' },
+            'La pausa termina sola: a la hora indicada o cuando termina el horario autorizado.'
+          ),
+          el('div', { fontSize: '14px', color: '#475569', lineHeight: '20px' },
+            'Llamar siempre funciona, también a emergencias.'
+          ),
+          el('div', { fontSize: '14px', color: '#475569', lineHeight: '20px' },
+            'Aula Foco no lee tus mensajes, fotos, ni lo que hay en la pantalla, y la escuela no guarda tu nombre: solo un código.'
+          ),
+        ]));
+        scroll.appendChild(makePrimaryBtn('Entendido', () => { state.screen = 'step2'; render(); }));
+        return scroll;
+      }
+
+      function renderStep2() {
+        const scroll = el('div', { padding: '28px 20px 24px 20px', display: 'flex', flexDirection: 'column', gap: '16px' });
+        scroll.appendChild(el('div', { fontSize: '12px', fontWeight: '600', color: '#94a3b8', textTransform: 'uppercase' }, 'Paso 2 de 3'));
+        scroll.appendChild(el('div', { fontSize: '26px', fontWeight: '700', color: '#0f172a' }, 'Activar la pausa'));
+
+        scroll.appendChild(makeCard([
+          el('div', { fontSize: '14px', color: '#475569', lineHeight: '20px' },
+            'Para mostrar la pantalla de pausa sobre otras apps, activá “Aula Foco” en Ajustes → Accesibilidad. El servicio solo ve qué app está abierta, nunca su contenido.'
+          ),
+          makeCheckRow(state.accessibilityEnabled, 'Servicio de accesibilidad activo'),
+          makeSecondaryBtn('Abrir ajustes de accesibilidad', () => {
+            state.accessibilityEnabled = !state.accessibilityEnabled;
+            showToast(state.accessibilityEnabled
+              ? 'Servicio de accesibilidad activado: ya podés pulsar Siguiente.'
+              : 'Servicio de accesibilidad desactivado.');
+            render();
+          }),
+        ]));
+
+        if (state.android13 && !state.accessibilityEnabled) {
+          scroll.appendChild(makeCard([
+            el('div', { fontSize: '16px', fontWeight: '700', color: '#0f172a' }, '¿El interruptor aparece bloqueado?'),
+            el('div', { fontSize: '14px', color: '#475569', lineHeight: '20px' },
+              'Android bloquea este ajuste en apps instaladas fuera de Play Store. Abrí Info de la app → menú ⋮ (arriba a la derecha) → “Permitir ajustes restringidos”, y volvé a activar el servicio.'
+            ),
+            makeSecondaryBtn('Abrir Info de la app', () => {
+              showToast('En el teléfono abre Ajustes → Info de la app (menú ⋮ → Permitir ajustes restringidos).');
+            }),
+          ]));
+        }
+
+        scroll.appendChild(makePrimaryBtn('Siguiente', () => { state.screen = 'step3'; render(); }, !state.accessibilityEnabled));
+        return scroll;
+      }
+
+      function renderStep3() {
+        const scroll = el('div', { padding: '28px 20px 24px 20px', display: 'flex', flexDirection: 'column', gap: '16px' });
+        scroll.appendChild(el('div', { fontSize: '12px', fontWeight: '600', color: '#94a3b8', textTransform: 'uppercase' }, 'Paso 3 de 3'));
+        scroll.appendChild(el('div', { fontSize: '26px', fontWeight: '700', color: '#0f172a' }, 'Que no se apague sola'));
+
+        scroll.appendChild(makeCard([
+          el('div', { fontSize: '14px', color: '#475569', lineHeight: '20px' },
+            'Algunos teléfonos cierran las apps en segundo plano. Permití las notificaciones (Aula Foco muestra una fija mientras protege) y quitá la optimización de batería.'
+          ),
+          makeSecondaryBtn('Permitir notificaciones', () => {
+            state.notificationsEnabled = true;
+            showToast('Permiso POST_NOTIFICATIONS concedido.');
+            render();
+          }),
+          makeSecondaryBtn('Quitar optimización de batería', () => {
+            state.batteryOptimizationIgnored = true;
+            showToast('Excepción de batería concedida.');
+            render();
+          }),
+        ]));
+
+        scroll.appendChild(makeCard([
+          el('div', { fontSize: '16px', fontWeight: '700', color: '#0f172a' }, 'Verificación'),
+          makeCheckRow(true, 'Teléfono enrolado en la escuela'),
+          makeCheckRow(state.accessibilityEnabled, 'Servicio de accesibilidad activo'),
+          makeCheckRow(state.notificationsEnabled, 'Notificaciones permitidas'),
+          makeCheckRow(state.batteryOptimizationIgnored, 'Sin optimización de batería'),
+        ]));
+
+        scroll.appendChild(makePrimaryBtn('Listo', () => { state.screen = 'dashboard'; render(); }));
+        return scroll;
+      }
+
+      function renderDashboard() {
+        const scroll = el('div', { padding: '28px 20px 24px 20px', display: 'flex', flexDirection: 'column', gap: '16px' });
+        scroll.appendChild(el('div', { fontSize: '26px', fontWeight: '700', color: '#0f172a' }, 'Aula Foco'));
+
+        if (state.revoked) {
+          scroll.appendChild(makeCard([
+            el('div', { fontSize: '16px', fontWeight: '700', color: '#dc2626' }, 'Este teléfono ya no está enrolado'),
+            el('div', { fontSize: '14px', color: '#475569', lineHeight: '20px' },
+              'La escuela enroló otro teléfono para vos. Para volver a usar este, pedí un QR nuevo.'
+            ),
+            makeSecondaryBtn('Escanear un QR nuevo', () => { state.revoked = false; state.screen = 'enroll'; render(); }),
+          ]));
+        }
+
+        if (!state.accessibilityEnabled) {
+          scroll.appendChild(makeCard([
+            el('div', { fontSize: '16px', fontWeight: '700', color: '#b45309' }, 'La pausa está desactivada'),
+            el('div', { fontSize: '14px', color: '#475569', lineHeight: '20px' },
+              'El servicio de accesibilidad está apagado. Tu docente lo ve en su panel.'
+            ),
+            makeSecondaryBtn('Activar', () => { state.accessibilityEnabled = true; showToast('Accesibilidad activada.'); render(); }),
+          ]));
+        }
+
+        const quality = state.reason === 'NO_TRUSTED_TIME' ? 'unsynced' : 'synced';
+        scroll.appendChild(makeCard([
+          el('div', { fontSize: '12px', fontWeight: '600', color: '#94a3b8', textTransform: 'uppercase' }, 'Estado'),
+          el('div', { fontSize: '16px', fontWeight: '700', color: '#0f172a' }, 'Teléfono libre'),
+          el('div', { fontSize: '14px', color: '#475569', lineHeight: '20px' }, REASON_TEXT[state.reason]),
+          el('div', { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px', color: '#475569' }, 'Hora: ' + quality),
+        ]));
+
+        scroll.appendChild(makeCard([
+          el('div', { fontSize: '12px', fontWeight: '600', color: '#94a3b8', textTransform: 'uppercase' }, 'Enrolamiento'),
+          el('div', { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px', color: '#475569' }, 'Escuela: escuela-demo'),
+          el('div', { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px', color: '#475569' }, 'Alumno: alu-7f9a2c'),
+          el('div', { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px', color: '#475569' }, 'Teléfono: 9c4e1b8a2f70d315…'),
+          el('div', { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px', color: '#475569', wordBreak: 'break-all' }, 'Servidor: http://192.0.2.10:3000'),
+        ]));
+        return scroll;
+      }
+
+      let countdownNode = null;
+      function formatLockTime() {
+        const until = state.lockedUntil;
+        const left = Math.max(0, until - Date.now());
+        const hhmm = new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (state.lockMode === 'overlay') return 'Hasta las ' + hhmm;
+        const mins = Math.floor(left / 60000);
+        const secs = String(Math.floor((left % 60000) / 1000)).padStart(2, '0');
+        return 'Hasta las ' + hhmm + ' · ' + mins + ' min ' + secs + ' s';
+      }
+
+      function renderLock() {
+        const isOverlay = state.lockMode === 'overlay';
+        const wrap = el('div', {
+          flex: '1', backgroundColor: '#0f172a', display: 'flex', flexDirection: 'column',
+          alignItems: 'center', justifyContent: 'center', padding: isOverlay ? '48px 32px' : '32px',
+          gap: '16px', textAlign: 'center', minHeight: '100%',
+        });
+
+        wrap.appendChild(el('div', { fontSize: '56px', lineHeight: '1.1' }, '🛡️'));
+        wrap.appendChild(el('div', { color: '#ffffff', fontSize: '26px', fontWeight: '700' }, 'Pausa de clase'));
+        wrap.appendChild(el('div', { color: '#cbd5e1', fontSize: '15px', lineHeight: '21px' },
+          isOverlay
+            ? 'Tu docente pausó el teléfono durante la clase, dentro del horario que autorizó tu tutor. Aula Foco no ve tus mensajes, fotos ni apps.'
+            : 'Tu docente pausó el teléfono durante la clase, dentro del horario que autorizó tu tutor.'
+        ));
+
+        countdownNode = el('div', { color: '#fca5a5', fontSize: '18px', fontWeight: '700', fontVariantNumeric: 'tabular-nums' }, formatLockTime());
+        wrap.appendChild(countdownNode);
+
+        if (isOverlay) {
+          const btnWrap = el('div', { display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '6px', width: '100%', maxWidth: '240px' });
+          const nativeBtnStyle = {
+            backgroundColor: '#e2e8f0', color: '#0f172a', borderRadius: '4px', padding: '10px 16px',
+            fontWeight: '600', fontSize: '13px', border: 'none', textTransform: 'uppercase',
+            letterSpacing: '0.03em', cursor: 'pointer', boxShadow: '0 2px 4px rgba(0,0,0,0.35)',
+          };
+          const b1 = el('button', nativeBtnStyle, 'Llamada de emergencia');
+          b1.type = 'button';
+          b1.addEventListener('click', () => showToast('Abre el marcador con tel:911'));
+          const b2 = el('button', nativeBtnStyle, 'Llamar (marcador)');
+          b2.type = 'button';
+          b2.addEventListener('click', () => showToast('Abre el marcador telefónico (tel:)'));
+          btnWrap.appendChild(b1);
+          btnWrap.appendChild(b2);
+          wrap.appendChild(btnWrap);
+        } else {
+          const emergBtn = el('button', {
+            backgroundColor: '#dc2626', color: '#ffffff', borderRadius: '12px', padding: '14px 24px',
+            fontWeight: '700', fontSize: '14px', border: 'none', cursor: 'pointer',
+          }, 'Llamada de emergencia');
+          emergBtn.type = 'button';
+          emergBtn.addEventListener('click', () => showToast('Abre el marcador con tel:911'));
+          wrap.appendChild(emergBtn);
+        }
+        return wrap;
+      }
+
+      function render() {
+        const isDark = state.screen === 'lock';
+        const isCam = state.screen === 'enroll' && state.scanning;
+        const barBg = isDark ? '#0f172a' : (isCam ? '#000000' : '#f8fafc');
+        const barFg = (isDark || isCam) ? '#f8fafc' : '#0f172a';
+
+        phoneViewport.style.backgroundColor = barBg;
+        statusBar.style.backgroundColor = barBg;
+        statusBar.style.color = barFg;
+        navBar.style.backgroundColor = barBg;
+        navPill.style.backgroundColor = (isDark || isCam) ? '#475569' : '#94a3b8';
+
+        statusBarTime.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        notifShade.classList.toggle('hidden', !(state.showNotifBanner && !isDark && !isCam));
+
+        phoneScreen.innerHTML = '';
+        countdownNode = null;
+        let content;
+        if (state.screen === 'enroll') content = renderEnroll();
+        else if (state.screen === 'step1') content = renderStep1();
+        else if (state.screen === 'step2') content = renderStep2();
+        else if (state.screen === 'step3') content = renderStep3();
+        else if (state.screen === 'dashboard') content = renderDashboard();
+        else content = renderLock();
+
+        phoneScreen.appendChild(content);
+        phoneScreen.scrollTop = 0;
+
+        document.querySelectorAll('.screen-tab[data-screen-tab]').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-screen-tab') === state.screen);
+        });
+
+        toggleAccessibility.checked = state.accessibilityEnabled;
+        toggleAndroid13.checked = state.android13;
+        toggleNotifications.checked = state.notificationsEnabled;
+        toggleBattery.checked = state.batteryOptimizationIgnored;
+        toggleRevoked.checked = state.revoked;
+        toggleNotifBanner.checked = state.showNotifBanner;
+        selectReason.value = state.reason;
+
+        btnLockApp.classList.toggle('active', state.lockMode === 'app');
+        btnLockOverlay.classList.toggle('active', state.lockMode === 'overlay');
+
+        document.getElementById('ctrl-enroll-box').style.display = state.screen === 'enroll' ? 'flex' : 'none';
+        document.getElementById('ctrl-dashboard-box').style.display = state.screen === 'dashboard' ? 'block' : 'none';
+        document.getElementById('ctrl-lock-box').style.display = state.screen === 'lock' ? 'block' : 'none';
+
+        const meta = SCREEN_META[state.screen];
+        sourceBadge.textContent = meta.source;
+        notesTitle.textContent = meta.title;
+        notesBody.textContent = meta.note;
+      }
+
+      document.querySelectorAll('.screen-tab[data-screen-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.screen = btn.getAttribute('data-screen-tab');
+          if (state.screen !== 'enroll') state.scanning = false;
+          if (state.screen === 'lock' && state.lockedUntil <= Date.now()) {
+            state.lockedUntil = Date.now() + 34 * 60 * 1000 + 59 * 1000;
+          }
+          render();
+        });
+      });
+
+      toggleAccessibility.addEventListener('change', (e) => { state.accessibilityEnabled = e.target.checked; render(); });
+      toggleAndroid13.addEventListener('change', (e) => { state.android13 = e.target.checked; render(); });
+      toggleNotifications.addEventListener('change', (e) => { state.notificationsEnabled = e.target.checked; render(); });
+      toggleBattery.addEventListener('change', (e) => { state.batteryOptimizationIgnored = e.target.checked; render(); });
+      toggleRevoked.addEventListener('change', (e) => { state.revoked = e.target.checked; render(); });
+      toggleNotifBanner.addEventListener('change', (e) => { state.showNotifBanner = e.target.checked; render(); });
+      selectReason.addEventListener('change', (e) => { state.reason = e.target.value; render(); });
+      btnLockApp.addEventListener('click', () => { state.lockMode = 'app'; render(); });
+      btnLockOverlay.addEventListener('click', () => { state.lockMode = 'overlay'; render(); });
+
+      btnFillSampleQr.addEventListener('click', () => {
+        state.scanning = false;
+        state.pastedQr = '{"v":1,"schoolId":"escuela-demo","studentId":"alu-7f9a2c","ticket":"tk_demo_9f2a1c8e"}';
+        state.serverUrl = 'http://192.0.2.10:3000';
+        render();
+        showToast('QR de ejemplo cargado: ahora podés tocar "Enrolar con el texto".');
+      });
+
+      btnReset.addEventListener('click', () => {
+        state.screen = 'enroll';
+        state.scanning = false;
+        state.pastedQr = '';
+        state.serverUrl = '';
+        state.accessibilityEnabled = false;
+        state.android13 = true;
+        state.notificationsEnabled = false;
+        state.batteryOptimizationIgnored = false;
+        state.revoked = false;
+        state.showNotifBanner = false;
+        state.reason = 'NO_SESSION';
+        state.lockMode = 'app';
+        state.lockedUntil = Date.now() + 34 * 60 * 1000 + 59 * 1000;
+        render();
+        showToast('Flujo reiniciado desde Enrolamiento.');
+      });
+
+      setInterval(() => {
+        if (state.screen === 'lock' && countdownNode) {
+          if (state.lockedUntil <= Date.now()) {
+            state.lockedUntil = Date.now() + 34 * 60 * 1000 + 59 * 1000;
+          }
+          countdownNode.textContent = formatLockTime();
+        }
+      }, 1000);
+
+      render();
+    })();
+  </script>
+</body>
+</html>

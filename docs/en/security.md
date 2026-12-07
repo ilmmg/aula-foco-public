@@ -106,8 +106,8 @@ HTTPS/WSS and remove that option.
 #### Residual privacy
 
 Even without personal data, the database links pseudonyms, classrooms, and lock
-status. Apply retention, deletion, consent, and jurisdiction-specific review
-(in Argentina, Law 25.326).
+status. Apply retention, deletion, consent, and jurisdiction-specific data
+protection review.
 
 ## Production checklist
 

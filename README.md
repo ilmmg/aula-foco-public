@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo.webp" alt="Aula Foco" width="420">
+</p>
+
 # Aula Foco
 
 **Documentation:** [Español](README.md) · [English](docs/en/README.md)

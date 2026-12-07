@@ -61,12 +61,12 @@ export function rawJws(header: string, payload: string, signature: Uint8Array = 
 
 // ---------- tiempo ----------
 
-/** Hora de Argentina (UTC−3, sin horario de verano) → ms epoch. Mes 1–12. */
+/** Hora local de referencia (UTC−3, sin horario de verano) → ms epoch. Mes 1–12. */
 export function art(y: number, mo: number, d: number, h: number, mi = 0, s = 0, ms = 0): number {
   return Date.UTC(y, mo - 1, d, h + 3, mi, s, ms);
 }
 
-/** Lunes 9 de noviembre de 2026, hora de Argentina. */
+/** Lunes 9 de noviembre de 2026, hora local de referencia (UTC−3). */
 export function mon(h: number, mi = 0, s = 0, ms = 0): number {
   return art(2026, 11, 9, h, mi, s, ms);
 }

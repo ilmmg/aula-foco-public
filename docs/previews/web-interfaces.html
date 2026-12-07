@@ -1,0 +1,1304 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aula Foco — Interfaces Web / PWA (Escuela, Tutor, Docente y Simulador)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .demo-ribbon {
+      background-color: #eef2ff;
+      border-bottom: 1px solid #c7d2fe;
+      padding: 8px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: #312e81;
+    }
+    .demo-ribbon-links {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .demo-ribbon a {
+      color: #4338ca;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .demo-ribbon a:hover { text-decoration: underline; }
+    .btn-reset {
+      background-color: #ffffff;
+      color: #312e81;
+      border: 1px solid #a5b4fc;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-reset:hover { background-color: #e0e7ff; }
+
+    /* App Header (mirrors web/src/App.tsx) */
+    .app-header {
+      background-color: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .app-header-inner {
+      max-width: 1152px;
+      margin: 0 auto;
+      padding: 10px 16px;
+      min-height: 64px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background-color: #4f46e5;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 14px -4px rgba(79, 70, 229, 0.45);
+      flex-shrink: 0;
+    }
+    .brand-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: #1e293b;
+      line-height: 1.2;
+    }
+    .brand-sub {
+      margin: 0;
+      font-size: 12px;
+      color: #64748b;
+    }
+    .nav-pills {
+      display: flex;
+      align-items: center;
+      background-color: #f1f5f9;
+      padding: 4px;
+      border-radius: 12px;
+      border: 1px solid #e2e8f0;
+      overflow-x: auto;
+      max-width: 100%;
+      gap: 4px;
+    }
+    .nav-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      border: none;
+      background: transparent;
+      color: #475569;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .nav-pill:hover { color: #0f172a; }
+    .nav-pill.active-admin { background-color: #ffffff; color: #4338ca; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+    .nav-pill.active-tutor { background-color: #ffffff; color: #047857; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+    .nav-pill.active-teacher { background-color: #ffffff; color: #1d4ed8; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+    .nav-pill.active-simulator { background-color: #4f46e5; color: #ffffff; box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+
+    .main {
+      flex: 1;
+      max-width: 1152px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 24px 16px 36px;
+    }
+    .stack { display: flex; flex-direction: column; gap: 20px; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    @media (min-width: 768px) {
+      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+      align-items: end;
+    }
+    @media (min-width: 768px) {
+      .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    .sim-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (min-width: 820px) {
+      .sim-grid { grid-template-columns: 5fr 7fr; }
+    }
+
+    .card {
+      background-color: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+    .card-row-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .h2 { margin: 0; font-size: 20px; font-weight: 700; color: #1e293b; }
+    .h3 { margin: 0; font-size: 16px; font-weight: 600; color: #1e293b; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .chip-mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background-color: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 12px;
+      color: #334155;
+    }
+    .alert {
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .alert-success { background-color: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .alert-error { background-color: #fff1f2; color: #9f1239; border: 1px solid #fecdd3; }
+    .alert-amber { background-color: #fffbeb; color: #78350f; border: 1px solid #fde68a; font-size: 12px; align-items: flex-start; }
+
+    label.field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #475569;
+      margin-bottom: 4px;
+    }
+    input.field-input {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 14px;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .help-text {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: #64748b;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+      transition: background-color 0.15s ease, opacity 0.15s ease;
+    }
+    .btn-full { width: 100%; }
+    .btn-indigo { background-color: #4f46e5; color: #ffffff; }
+    .btn-indigo:hover { background-color: #4338ca; }
+    .btn-slate { background-color: #1e293b; color: #ffffff; }
+    .btn-slate:hover { background-color: #0f172a; }
+    .btn-emerald { background-color: #059669; color: #ffffff; }
+    .btn-emerald:hover { background-color: #047857; }
+    .btn-rose { background-color: #e11d48; color: #ffffff; }
+    .btn-rose:hover { background-color: #be123c; }
+    .btn-soft-indigo { background-color: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; font-size: 12px; padding: 6px 10px; }
+    .btn-soft-indigo:hover { background-color: #e0e7ff; }
+    .btn-link { background: transparent; border: none; color: #4338ca; font-size: 12px; font-weight: 600; cursor: pointer; padding: 0; }
+    .btn-link:hover { text-decoration: underline; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .list-row {
+      padding: 10px 12px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background-color: #f8fafc;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .list-row.selected {
+      border-color: #818cf8;
+      background-color: #eef2ff;
+    }
+
+    .qr-box {
+      margin-top: 16px;
+      padding: 16px;
+      border: 1px solid #c7d2fe;
+      background-color: #eef2ff;
+      border-radius: 14px;
+      text-align: center;
+    }
+    .qr-frame {
+      display: inline-block;
+      padding: 10px;
+      background-color: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      margin: 8px 0;
+    }
+
+    /* Action gradient cards in TeacherView */
+    .action-card-rose {
+      background: linear-gradient(135deg, #fff1f2, #ffe4e6);
+      border: 2px solid #fecdd3;
+      border-radius: 16px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .action-card-emerald {
+      background: linear-gradient(135deg, #ecfdf5, #d1fae5);
+      border: 2px solid #a7f3d0;
+      border-radius: 16px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+    thead th {
+      background-color: #f8fafc;
+      color: #64748b;
+      font-size: 12px;
+      text-transform: uppercase;
+      padding: 10px 12px;
+      border-top: 1px solid #e2e8f0;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    tbody td {
+      padding: 11px 12px;
+      border-bottom: 1px solid #f1f5f9;
+      vertical-align: middle;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .b-rose { background-color: #ffe4e6; color: #9f1239; }
+    .b-emerald { background-color: #d1fae5; color: #065f46; }
+    .b-amber { background-color: #fef3c7; color: #92400e; }
+    .b-purple { background-color: #f3e8ff; color: #6b21a8; }
+    .b-orange { background-color: #ffedd5; color: #9a3412; }
+    .b-slate { background-color: #f1f5f9; color: #475569; }
+    .b-indigo { background-color: #e0e7ff; color: #3730a3; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .pulse { animation: pulse 1.4s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+
+    /* Simulator Phone Frame */
+    .sim-phone-outer {
+      width: 320px;
+      height: 640px;
+      background-color: #0f172a;
+      border-radius: 44px;
+      padding: 12px;
+      border: 4px solid #334155;
+      box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.35);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      margin: 0 auto;
+    }
+    .sim-notch {
+      width: 140px;
+      height: 16px;
+      background-color: #1e293b;
+      border-bottom-left-radius: 12px;
+      border-bottom-right-radius: 12px;
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+    .sim-screen {
+      flex: 1;
+      border-radius: 32px;
+      overflow: hidden;
+      background-color: #020617;
+      display: flex;
+      flex-direction: column;
+    }
+    .sim-status-bar {
+      height: 30px;
+      padding: 6px 20px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #cbd5e1;
+      z-index: 10;
+    }
+    .sim-gesture {
+      width: 112px;
+      height: 4px;
+      background-color: #334155;
+      border-radius: 999px;
+      margin: 8px auto 0;
+    }
+
+    footer {
+      border-top: 1px solid #e2e8f0;
+      padding: 16px;
+      text-align: center;
+      font-size: 12px;
+      color: #64748b;
+      background-color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-ribbon">
+    <div class="demo-ribbon-links">
+      <a href="./index.html">← Todas las vistas previas</a>
+      <a href="./apk-alumno.html">Ver APK Android →</a>
+      <span><strong>Demo interactiva conectada:</strong> lo que firmes en <em>Tutor</em> y ordenes en <em>Docente</em> se refleja en vivo en la tabla del aula y en el <em>Simulador Alumno</em>.</span>
+    </div>
+    <button id="btn-reset-demo" type="button" class="btn-reset">Reiniciar demo</button>
+  </div>
+
+  <!-- App Header -->
+  <header class="app-header">
+    <div class="app-header-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Aula Foco</h1>
+          <p class="brand-sub">Control parental escolar — Protocolo de Dos Llaves</p>
+        </div>
+      </div>
+
+      <nav class="nav-pills" aria-label="Vistas web">
+        <button type="button" data-tab="admin" class="nav-pill">Escuela</button>
+        <button type="button" data-tab="tutor" class="nav-pill">Tutor</button>
+        <button type="button" data-tab="teacher" class="nav-pill">Docente</button>
+        <button type="button" data-tab="simulator" class="nav-pill">Simulador Alumno</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="app-main" class="main"></main>
+
+  <footer>
+    Aula Foco v1.0 — Núcleo criptográfico seguro ES256 &middot; Sin perfil MDM invasivo
+  </footer>
+
+  <script>
+    (function () {
+      function svgShield(color, size) {
+        return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="' + color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
+      }
+
+      // Deterministic pseudo-QR SVG generator (21x21 modules with standard 3 finder squares)
+      function makeQrSvg(seedStr) {
+        const size = 21;
+        let hash = 2166136261;
+        for (let i = 0; i < seedStr.length; i++) {
+          hash ^= seedStr.charCodeAt(i);
+          hash = Math.imul(hash, 16777619);
+        }
+        function isFinder(r, c, fr, fc) {
+          const dr = r - fr, dc = c - fc;
+          if (dr < 0 || dr > 6 || dc < 0 || dc > 6) return null;
+          if (dr === 0 || dr === 6 || dc === 0 || dc === 6) return true;
+          if (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4) return true;
+          return false;
+        }
+        let rects = '';
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            let dark = isFinder(r, c, 0, 0);
+            if (dark === null) dark = isFinder(r, c, 0, size - 7);
+            if (dark === null) dark = isFinder(r, c, size - 7, 0);
+            if (dark === null) {
+              if ((r === 7 && c < 8) || (c === 7 && r < 8) || (r === 7 && c >= size - 8) || (c === size - 8 && r < 8) || (r === size - 8 && c < 8) || (c === 7 && r >= size - 8)) {
+                dark = false;
+              } else {
+                const bit = ((hash ^ (r * 31 + c * 17)) >>> ((r + c) % 16)) & 1;
+                dark = bit === 1;
+              }
+            }
+            if (dark) {
+              rects += '<rect x="' + (c * 8 + 8) + '" y="' + (r * 8 + 8) + '" width="8" height="8" fill="#0f172a"/>';
+            }
+          }
+        }
+        return '<svg width="184" height="184" viewBox="0 0 184 184" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Código QR de enrolamiento"><rect width="184" height="184" fill="#ffffff"/>' + rects + '</svg>';
+      }
+
+      function fakeJws(typ, payloadObj) {
+        function b64u(obj) {
+          const json = JSON.stringify(obj);
+          return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+        const hdr = b64u({ alg: 'ES256', typ: typ, kid: 'k_' + typ.slice(3, 8) + '_p256' });
+        const body = b64u(payloadObj);
+        const sig = 'MEQCIF9vN8pQ4xK3mL7wR2tY6uZ1aB5cD9eF0gH2jK4lM6nOAiB3qR7sT9uV1wX3yZ5aC7eG9iK1mO3qS5uW7yA';
+        return hdr + '.' + body + '.' + sig;
+      }
+
+      function createInitialState() {
+        return {
+          activeTab: 'admin',
+          schoolId: 'escuela-demo',
+          schoolName: 'Escuela Demo',
+          // Shared students across Admin & Teacher
+          students: [
+            { studentId: 'alu-7f9a2c', alias: 'Sofía Martínez', deviceEnrolled: true, classroomId: 'aula-101' },
+            { studentId: 'alu-3b8d1e', alias: 'Mateo Gómez', deviceEnrolled: true, classroomId: 'aula-101' },
+            { studentId: 'alu-9c2e4f', alias: 'Valentina Ruiz', deviceEnrolled: true, classroomId: 'aula-101' },
+            { studentId: 'alu-5a1c7b', alias: 'Lucas Fernández', deviceEnrolled: false, classroomId: 'aula-101' },
+          ],
+          selectedStudent: 'alu-7f9a2c',
+          adminInternalId: 'legajo-2026-001',
+          adminDisplayName: 'Sofía Martínez',
+          adminQr: null,
+          adminMsg: null,
+          classrooms: [
+            { classroom_id: 'aula-101', name: '5to Grado A' },
+            { classroom_id: 'aula-201', name: '6to Grado A' },
+          ],
+          newClassroomId: 'aula-102',
+          newClassroomName: '5to Grado B',
+
+          // Tutor state (Llave 1)
+          tutorGid: 'tutor-mama',
+          tutorKid: '8e4a1f9c2b70d531a6e9',
+          tutorRegistered: true,
+          tutorSeq: 1,
+          tutorState: 'none', // 'none' | 'granted' | 'revoked'
+          tutorMsg: null,
+          lastTutorToken: null,
+
+          // Teacher state (Llave 2)
+          teacherTid: 'docente-carlos',
+          teacherClassroomId: 'aula-101',
+          teacherKid: '3f7c9b2e5a1084d6f123',
+          teacherLock: false,
+          lockedUntil: null,
+          activeSessionId: null,
+          teacherMsg: null,
+          lastCmdToken: null,
+
+          // Simulator state
+          simDeviceId: '9c4e1b8a2f70d315',
+          simStudentId: 'alu-7f9a2c',
+          airplaneMode: false,
+          simToast: '',
+          receivedTokens: [],
+          pendingOfflineTokens: [],
+        };
+      }
+
+      let state = createInitialState();
+
+      function escapeHtml(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      function studentAlias(id) {
+        const found = state.students.find((s) => s.studentId === id);
+        return found ? found.alias : id;
+      }
+
+      function deliverToken(token) {
+        if (state.airplaneMode) {
+          state.pendingOfflineTokens.push(token);
+        } else {
+          state.receivedTokens = [token].concat(state.receivedTokens).slice(0, 8);
+        }
+      }
+
+      function signTutorGrant() {
+        const nextSeq = state.tutorSeq + 1;
+        state.tutorSeq = nextSeq;
+        state.tutorState = 'granted';
+        const tok = fakeJws('af-grant+jws', {
+          v: 1, gid: state.tutorGid, schoolId: state.schoolId, studentId: state.simStudentId, seq: nextSeq, iat: Date.now(),
+        });
+        state.lastTutorToken = tok;
+        state.tutorMsg = { type: 'success', text: 'Autorización firmada y transmitida (secuencia ' + nextSeq + '). Ventana: Lun-Vie 8:00-13:00' };
+        deliverToken(tok);
+      }
+
+      function signTutorRevoke() {
+        const nextSeq = state.tutorSeq + 1;
+        state.tutorSeq = nextSeq;
+        state.tutorState = 'revoked';
+        const tok = fakeJws('af-revoke+jws', {
+          v: 1, gid: state.tutorGid, schoolId: state.schoolId, studentId: state.simStudentId, seq: nextSeq, iat: Date.now(),
+        });
+        state.lastTutorToken = tok;
+        state.tutorMsg = { type: 'error', text: 'Revocación / Oposición expresa firmada (secuencia ' + nextSeq + '). El teléfono NO podrá bloquearse.' };
+        deliverToken(tok);
+      }
+
+      function triggerTeacherLock(mins) {
+        const dur = mins || 80;
+        const now = Date.now();
+        const sessionId = 'sesion-' + Math.random().toString(36).slice(2, 8);
+        state.teacherLock = true;
+        state.activeSessionId = sessionId;
+        state.lockedUntil = now + dur * 60 * 1000;
+        const tok = fakeJws('af-cmd+jws', {
+          v: 1, schoolId: state.schoolId, classroomId: state.teacherClassroomId, tid: state.teacherTid, action: 'lock', sessionId: sessionId, iat: now, exp: state.lockedUntil,
+        });
+        state.lastCmdToken = tok;
+        state.teacherMsg = { type: 'success', text: 'Orden de bloqueo transmitida para ' + dur + ' min (Sesión: ' + sessionId + ')' };
+        deliverToken(tok);
+      }
+
+      function triggerTeacherUnlock() {
+        const sessionId = state.activeSessionId || 'sesion-default';
+        state.teacherLock = false;
+        state.activeSessionId = null;
+        state.lockedUntil = null;
+        const tok = fakeJws('af-cmd+jws', {
+          v: 1, schoolId: state.schoolId, classroomId: state.teacherClassroomId, tid: state.teacherTid, action: 'unlock', sessionId: sessionId, iat: Date.now(),
+        });
+        state.lastCmdToken = tok;
+        state.teacherMsg = { type: 'success', text: 'Orden de desbloqueo transmitida a todos los teléfonos' };
+        deliverToken(tok);
+      }
+
+      function simDecision() {
+        const hasGrant = state.tutorState === 'granted';
+        const isRevoked = state.tutorState === 'revoked';
+        const hasLock = state.teacherLock;
+        // Offline anti-evasion demo: if locked before airplane mode, stays locked offline until timer expires
+        const locked = hasLock && hasGrant;
+        let reason = 'NO_SESSION';
+        if (isRevoked) reason = 'REVOKED_BY_GUARDIAN';
+        else if (locked) reason = 'LOCKED';
+        else if (hasLock && !hasGrant) reason = 'NO_AUTHORIZATION';
+        return { locked: locked, reason: reason, hasGrant: hasGrant, isRevoked: isRevoked, hasLock: hasLock };
+      }
+
+      function formatCountdown() {
+        if (!state.lockedUntil) return '—';
+        const diff = Math.max(0, state.lockedUntil - Date.now());
+        if (diff === 0) return '00:00';
+        const m = Math.floor(diff / 60000);
+        const s = Math.floor((diff % 60000) / 1000);
+        return m + 'm ' + (s < 10 ? '0' : '') + s + 's';
+      }
+
+      function renderAdmin() {
+        const qrHtml = state.adminQr ? (
+          '<div class="qr-box">' +
+            '<div style="font-weight:700; font-size:14px; color:#312e81; margin-bottom:4px;">QR presencial para ' + escapeHtml(studentAlias(state.adminQr.studentId)) + '</div>' +
+            '<div class="qr-frame">' + makeQrSvg(state.adminQr.payload) + '</div>' +
+            '<p style="margin:6px 0 0; font-size:12px; color:#475569;">Un solo uso, vence a las ' + new Date(state.adminQr.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '. Escanearlo con el teléfono del alumno.</p>' +
+            '<div class="mono" style="margin-top:8px; font-size:12px; background:#ffffff; padding:8px; border-radius:8px; border:1px solid #c7d2fe; word-break:break-all; color:#334155;">' + escapeHtml(state.adminQr.payload) + '</div>' +
+          '</div>'
+        ) : '';
+
+        const studentsHtml = state.students.map((st) => {
+          const sel = state.selectedStudent === st.studentId ? ' selected' : '';
+          return '<div class="list-row' + sel + '" data-select-student="' + escapeHtml(st.studentId) + '">' +
+            '<div>' +
+              '<strong style="color:#1e293b;">' + escapeHtml(st.alias) + '</strong>' +
+              '<span class="mono" style="color:#64748b; margin-left:8px;">' + escapeHtml(st.studentId) + '</span>' +
+            '</div>' +
+            '<div style="display:flex; align-items:center; gap:10px;">' +
+              '<span style="color:' + (st.deviceEnrolled ? '#047857' : '#64748b') + '; font-weight:600;">' + (st.deviceEnrolled ? 'Teléfono enrolado' : 'Sin teléfono') + '</span>' +
+              '<button type="button" class="btn-link" data-issue-qr="' + escapeHtml(st.studentId) + '">Nuevo QR</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+
+        const classroomsHtml = state.classrooms.map((c) => {
+          const selName = state.selectedStudent ? studentAlias(state.selectedStudent) : 'alumno seleccionado';
+          return '<div class="list-row" style="cursor:default; padding:12px;">' +
+            '<div>' +
+              '<strong style="font-size:14px; color:#1e293b;">' + escapeHtml(c.name) + '</strong>' +
+              '<span class="mono" style="color:#64748b; margin-left:8px;">(' + escapeHtml(c.classroom_id) + ')</span>' +
+            '</div>' +
+            '<button type="button" class="btn btn-soft-indigo" data-add-to-class="' + escapeHtml(c.classroom_id) + '" ' + (!state.selectedStudent ? 'disabled' : '') + '>+ Agregar ' + escapeHtml(selName) + '</button>' +
+          '</div>';
+        }).join('');
+
+        const msgHtml = state.adminMsg ? (
+          '<div class="alert ' + (state.adminMsg.type === 'success' ? 'alert-success' : 'alert-error') + '">' + escapeHtml(state.adminMsg.text) + '</div>'
+        ) : '';
+
+        return '<div class="stack">' +
+          '<div class="card card-row-header">' +
+            '<div>' +
+              '<div style="display:flex; align-items:center; gap:8px;">' +
+                svgShield('#4f46e5', 22) +
+                '<h2 class="h2">' + escapeHtml(state.schoolName) + '</h2>' +
+              '</div>' +
+              '<p class="help-text">ID: ' + escapeHtml(state.schoolId) + '</p>' +
+            '</div>' +
+            '<div style="font-size:12px; color:#475569; text-align:right;">' +
+              '<div>Huella Escuela (kid): <span class="chip-mono">4c9a1e7b0d32f8a1...</span></div>' +
+              '<div style="margin-top:4px;">Huella Tiempo (kid): <span class="chip-mono">8b2f6c10e94d3a77...</span></div>' +
+            '</div>' +
+          '</div>' +
+          msgHtml +
+          '<div class="grid-2">' +
+            '<div class="card">' +
+              '<h3 class="h3" style="margin-bottom:14px;">Alta y enrolamiento de alumno</h3>' +
+              '<form id="form-enroll-student" class="stack" style="gap:12px;">' +
+                '<div>' +
+                  '<label class="field-label">ID interno de la escuela (legajo, número de lista)</label>' +
+                  '<input id="inp-internal-id" class="field-input" type="text" value="' + escapeHtml(state.adminInternalId) + '" required />' +
+                  '<p class="help-text">Se envía una vez para calcular el seudónimo; el servidor no lo guarda.</p>' +
+                '</div>' +
+                '<div>' +
+                  '<label class="field-label">Nombre visible (solo en este navegador)</label>' +
+                  '<input id="inp-display-name" class="field-input" type="text" value="' + escapeHtml(state.adminDisplayName) + '" />' +
+                  '<p class="help-text">Nunca se envía al servidor. Se comparte con el archivo de alias.</p>' +
+                '</div>' +
+                '<button type="submit" class="btn btn-indigo btn-full">Dar de alta y generar QR</button>' +
+              '</form>' +
+              qrHtml +
+              '<div style="margin-top:20px;">' +
+                '<div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">' +
+                  '<span style="font-size:12px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.04em;">Alumnos</span>' +
+                  '<div style="display:flex; gap:12px;">' +
+                    '<button type="button" id="btn-export-alias" class="btn-link" style="color:#475569;">Exportar alias</button>' +
+                    '<button type="button" id="btn-import-alias" class="btn-link" style="color:#475569;">Importar</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="stack" style="gap:6px;">' + studentsHtml + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="card stack" style="gap:20px;">' +
+              '<div>' +
+                '<h3 class="h3" style="margin-bottom:12px;">Aulas Escolares</h3>' +
+                '<form id="form-create-class" style="display:flex; flex-wrap:wrap; gap:8px;">' +
+                  '<input id="inp-class-id" class="field-input" style="flex:1; min-width:110px;" type="text" placeholder="ID Aula (ej: aula-101)" value="' + escapeHtml(state.newClassroomId) + '" required />' +
+                  '<input id="inp-class-name" class="field-input" style="flex:2; min-width:140px;" type="text" placeholder="Nombre (ej: 5to Grado A)" value="' + escapeHtml(state.newClassroomName) + '" required />' +
+                  '<button type="submit" class="btn btn-slate">Crear</button>' +
+                '</form>' +
+              '</div>' +
+              '<div>' +
+                '<div style="font-size:12px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:8px;">Aulas Existentes</div>' +
+                '<div class="stack" style="gap:8px;">' + classroomsHtml + '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      }
+
+      function renderTutor() {
+        const msgHtml = state.tutorMsg ? (
+          '<div class="alert ' + (state.tutorMsg.type === 'success' ? 'alert-success' : 'alert-error') + '">' + escapeHtml(state.tutorMsg.text) + '</div>'
+        ) : '';
+
+        const tokenBox = state.lastTutorToken ? (
+          '<div class="card">' +
+            '<div style="font-size:12px; font-weight:700; color:#475569; text-transform:uppercase; margin-bottom:6px;">Último Token JWS Emitido</div>' +
+            '<div class="mono" style="font-size:12px; background:#f8fafc; padding:10px; border-radius:8px; border:1px solid #e2e8f0; word-break:break-all; color:#475569;">' + escapeHtml(state.lastTutorToken) + '</div>' +
+          '</div>'
+        ) : '';
+
+        const currentStateText = state.tutorState === 'granted'
+          ? '<span class="badge b-emerald">Autorización activa (secuencia ' + state.tutorSeq + ')</span>'
+          : state.tutorState === 'revoked'
+            ? '<span class="badge b-rose">Oposición / Revocación activa</span>'
+            : '<span class="badge b-amber">Sin autorización firmada todavía</span>';
+
+        return '<div class="stack">' +
+          '<div class="card">' +
+            '<div class="card-row-header">' +
+              '<div>' +
+                '<h2 class="h2">Panel del Tutor (Llave 1 de Consentimiento)</h2>' +
+                '<p class="help-text">El docente solo puede bloquear el teléfono si el tutor firma una autorización horaria con su clave criptográfica privada.</p>' +
+              '</div>' +
+              currentStateText +
+            '</div>' +
+            '<div style="margin-top:14px; padding:10px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:12px;">' +
+              '<div><strong>Clave del Tutor:</strong> <span class="mono">' + escapeHtml(state.tutorKid) + '</span></div>' +
+              '<span class="badge b-emerald">ES256 en navegador</span>' +
+            '</div>' +
+          '</div>' +
+          msgHtml +
+          '<div class="grid-2">' +
+            '<div class="card stack" style="gap:14px;">' +
+              '<h3 class="h3">1. Identidad y Vinculación</h3>' +
+              '<div>' +
+                '<label class="field-label">ID del Tutor</label>' +
+                '<input id="inp-tutor-gid" class="field-input" type="text" value="' + escapeHtml(state.tutorGid) + '" />' +
+              '</div>' +
+              '<div>' +
+                '<label class="field-label">Alumno (hijo/a): ' + escapeHtml(studentAlias(state.simStudentId)) + '</label>' +
+                '<input id="inp-tutor-sid" class="field-input" type="text" value="' + escapeHtml(state.simStudentId) + '" />' +
+              '</div>' +
+              '<button type="button" id="btn-register-tutor" class="btn btn-slate btn-full">Registrar mi clave en el padrón escolar</button>' +
+            '</div>' +
+            '<div class="card stack" style="gap:14px;">' +
+              '<h3 class="h3">2. Declaración de Consentimiento</h3>' +
+              '<div class="alert alert-amber">' +
+                '<div><strong>Horario Escolar Autorizado:</strong><br/>Lunes a Viernes de 08:00 a 13:00 hs. Fuera de este rango, el teléfono del alumno se desbloquea de inmediato sin importar lo que ordene el docente.</div>' +
+              '</div>' +
+              '<button type="button" id="btn-sign-grant" class="btn btn-emerald btn-full">Firmar y Habilitar Bloqueo (af-grant)</button>' +
+              '<button type="button" id="btn-sign-revoke" class="btn btn-rose btn-full">Revocar / Oponerme</button>' +
+            '</div>' +
+          '</div>' +
+          tokenBox +
+        '</div>';
+      }
+
+      function renderTeacher() {
+        const msgHtml = state.teacherMsg ? (
+          '<div class="alert ' + (state.teacherMsg.type === 'success' ? 'alert-success' : 'alert-error') + '">' + escapeHtml(state.teacherMsg.text) + '</div>'
+        ) : '';
+
+        const simDec = simDecision();
+        const lockTimeText = state.lockedUntil
+          ? new Date(state.lockedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          : '—';
+
+        function badgeFor(kind) {
+          if (kind === 'LOCKED') return '<span class="badge b-rose"><span class="pulse" style="width:8px; height:8px; border-radius:999px; background:#e11d48; display:inline-block;"></span>BLOQUEADO</span>';
+          if (kind === 'NO_AUTHORIZATION') return '<span class="badge b-slate">Sin Autorización Tutor</span>';
+          if (kind === 'REVOKED_BY_GUARDIAN') return '<span class="badge b-purple">Oposición de Tutor</span>';
+          if (kind === 'OUTSIDE_AUTHORIZED_WINDOW') return '<span class="badge b-amber">Fuera de Horario Tutor</span>';
+          if (kind === 'ACCESSIBILITY_OFF') return '<span class="badge b-orange">Protección desactivada (ACCESSIBILITY_OFF)</span>';
+          if (kind === 'NOT_ENROLLED') return '<span class="badge b-slate">Sin teléfono enrolado</span>';
+          return '<span class="badge b-emerald">Libre</span>';
+        }
+
+        const rows = [
+          {
+            name: 'Sofía Martínez',
+            id: 'alu-7f9a2c',
+            enrolled: true,
+            statusKind: simDec.reason === 'NO_SESSION' ? 'FREE' : simDec.reason,
+            until: simDec.locked ? lockTimeText : '—',
+            quality: 'synced',
+          },
+          {
+            name: 'Mateo Gómez',
+            id: 'alu-3b8d1e',
+            enrolled: true,
+            statusKind: state.teacherLock ? 'LOCKED' : 'FREE',
+            until: state.teacherLock ? lockTimeText : '—',
+            quality: 'synced',
+          },
+          {
+            name: 'Valentina Ruiz',
+            id: 'alu-9c2e4f',
+            enrolled: true,
+            statusKind: 'REVOKED_BY_GUARDIAN',
+            until: '—',
+            quality: 'synced',
+          },
+          {
+            name: 'Thiago López',
+            id: 'alu-6d4b2a',
+            enrolled: true,
+            statusKind: state.teacherLock ? 'OUTSIDE_AUTHORIZED_WINDOW' : 'FREE',
+            until: '—',
+            quality: 'synced',
+          },
+          {
+            name: 'Camila Díaz',
+            id: 'alu-2e7f90',
+            enrolled: true,
+            statusKind: 'ACCESSIBILITY_OFF',
+            until: '—',
+            quality: 'synced',
+          },
+          {
+            name: 'Lucas Fernández',
+            id: 'alu-5a1c7b',
+            enrolled: false,
+            statusKind: 'NOT_ENROLLED',
+            until: '—',
+            quality: '—',
+          },
+        ];
+
+        const rowsHtml = rows.map((r) => (
+          '<tr>' +
+            '<td><strong>' + escapeHtml(r.name) + '</strong> <span class="mono" style="font-size:12px; color:#64748b;">(' + escapeHtml(r.id) + ')</span></td>' +
+            '<td style="font-size:12px; color:#64748b;">' + (r.enrolled ? 'Enrolado' : '—') + '</td>' +
+            '<td>' + badgeFor(r.statusKind) + '</td>' +
+            '<td style="font-size:12px; color:#475569;">' + escapeHtml(r.until) + '</td>' +
+            '<td class="mono" style="font-size:12px; color:#64748b;">' + escapeHtml(r.quality) + '</td>' +
+          '</tr>'
+        )).join('');
+
+        const cmdBox = state.lastCmdToken ? (
+          '<div class="card">' +
+            '<div style="font-size:12px; font-weight:700; color:#475569; text-transform:uppercase; margin-bottom:6px;">Última Orden Firmada (af-cmd+jws)</div>' +
+            '<div class="mono" style="font-size:12px; background:#f8fafc; padding:10px; border-radius:8px; border:1px solid #e2e8f0; word-break:break-all; color:#475569;">' + escapeHtml(state.lastCmdToken) + '</div>' +
+          '</div>'
+        ) : '';
+
+        return '<div class="stack">' +
+          '<div class="card card-row-header">' +
+            '<div>' +
+              '<h2 class="h2">Panel del Docente — Control del Aula</h2>' +
+              '<p class="help-text">Solo podés bloquear teléfonos durante el horario escolar autorizado por los tutores.</p>' +
+            '</div>' +
+            '<div style="font-size:12px; color:#475569;">Huella Docente: <span class="chip-mono">' + escapeHtml(state.teacherKid.slice(0, 16)) + '...</span></div>' +
+          '</div>' +
+          msgHtml +
+          '<div class="card grid-3">' +
+            '<div>' +
+              '<label class="field-label">ID del Docente</label>' +
+              '<input id="inp-teacher-tid" class="field-input" type="text" value="' + escapeHtml(state.teacherTid) + '" />' +
+            '</div>' +
+            '<div>' +
+              '<label class="field-label">ID del Aula</label>' +
+              '<input id="inp-teacher-class" class="field-input" type="text" value="' + escapeHtml(state.teacherClassroomId) + '" />' +
+            '</div>' +
+            '<button type="button" id="btn-register-teacher" class="btn btn-slate">Vincular mi clave a este aula</button>' +
+          '</div>' +
+          '<div class="grid-2">' +
+            '<div class="action-card-rose">' +
+              '<div>' +
+                '<div style="font-size:18px; font-weight:700; color:#9f1239; margin-bottom:6px;">Bloquear Celulares del Salón</div>' +
+                '<p style="margin:0; font-size:12px; color:#be123c;">Aplica un bloqueo temporal en los teléfonos de los alumnos de este aula hasta finalizar la clase.</p>' +
+              '</div>' +
+              '<button type="button" id="btn-teacher-lock" class="btn btn-rose btn-full" style="padding:14px; font-size:15px;">BLOQUEAR AHORA (80 min)</button>' +
+            '</div>' +
+            '<div class="action-card-emerald">' +
+              '<div>' +
+                '<div style="font-size:18px; font-weight:700; color:#065f46; margin-bottom:6px;">Desbloquear Salón</div>' +
+                '<p style="margin:0; font-size:12px; color:#047857;">Levanta de inmediato el bloqueo en todos los teléfonos del aula.</p>' +
+              '</div>' +
+              '<button type="button" id="btn-teacher-unlock" class="btn btn-emerald btn-full" style="padding:14px; font-size:15px;">DESBLOQUEAR SALÓN</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="card stack" style="gap:14px;">' +
+            '<div class="card-row-header">' +
+              '<h3 class="h3">Estado en Vivo de los Alumnos en ' + escapeHtml(state.teacherClassroomId) + '</h3>' +
+              '<button type="button" id="btn-teacher-refresh" class="btn-link" style="color:#475569;">Actualizar</button>' +
+            '</div>' +
+            '<div class="table-wrap">' +
+              '<table>' +
+                '<thead><tr><th>Alumno</th><th>Teléfono</th><th>Estado</th><th>Bloqueado Hasta</th><th>Calidad Reloj</th></tr></thead>' +
+                '<tbody>' + rowsHtml + '</tbody>' +
+              '</table>' +
+            '</div>' +
+          '</div>' +
+          cmdBox +
+        '</div>';
+      }
+
+      function renderSimulator() {
+        const d = simDecision();
+        const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+        const phoneInner = d.locked ? (
+          '<div style="flex:1; background:linear-gradient(180deg, #0f172a, #020617); padding:20px; display:flex; flex-direction:column; justify-content:space-between; align-items:center; text-align:center;">' +
+            '<div style="width:100%; display:flex; flex-direction:column; align-items:center; padding-top:26px;">' +
+              '<div style="width:76px; height:76px; border-radius:999px; background:rgba(244,63,94,0.16); border:2px solid #f43f5e; display:flex; align-items:center; justify-content:center; font-size:32px; margin-bottom:14px;">🔒</div>' +
+              '<div style="color:#ffffff; font-weight:700; font-size:18px;">Modo Aula Foco</div>' +
+              '<p style="color:#94a3b8; font-size:12px; margin:6px 0 0; line-height:1.45;">Teléfono pausado por orden docente durante el horario escolar autorizado.</p>' +
+              '<div style="width:100%; margin-top:22px; background:rgba(15,23,42,0.92); border:1px solid #1e293b; border-radius:16px; padding:16px;">' +
+                '<div style="font-size:12px; font-weight:700; color:#fb7185; letter-spacing:0.05em;">TIEMPO RESTANTE</div>' +
+                '<div id="sim-countdown-val" style="font-size:28px; font-weight:800; color:#ffffff; margin-top:4px; font-variant-numeric:tabular-nums;">' + escapeHtml(formatCountdown()) + '</div>' +
+                '<div style="font-size:12px; color:#64748b; margin-top:4px;">Desbloqueo automático garantizado</div>' +
+              '</div>' +
+            '</div>' +
+            '<div style="width:100%; display:flex; flex-direction:column; gap:10px; padding-bottom:6px;">' +
+              '<div style="padding:8px 10px; background:rgba(15,23,42,0.75); border:1px solid #1e293b; border-radius:12px; font-size:12px; color:#94a3b8;">🔒 Privacidad garantizada: la escuela no accede a tus datos personales.</div>' +
+              '<button type="button" id="btn-sim-911" class="btn btn-rose btn-full" style="font-size:13px; padding:10px;">Llamada de Emergencia (911)</button>' +
+            '</div>' +
+          '</div>'
+        ) : (
+          '<div style="flex:1; background:#f8fafc; padding:18px; display:flex; flex-direction:column; justify-content:space-between;">' +
+            '<div style="padding-top:16px; display:flex; flex-direction:column; gap:14px;">' +
+              '<div style="display:flex; align-items:center; justify-content:space-between;">' +
+                '<div style="display:flex; align-items:center; gap:8px;">' +
+                  '<div style="width:28px; height:28px; border-radius:8px; background:#4f46e5; display:flex; align-items:center; justify-content:center; color:#ffffff;">' + svgShield('#ffffff', 16) + '</div>' +
+                  '<div>' +
+                    '<div style="font-weight:700; font-size:13px; color:#1e293b;">Aula Foco</div>' +
+                    '<div style="font-size:12px; color:#64748b;">Protección en segundo plano</div>' +
+                  '</div>' +
+                '</div>' +
+                '<span class="badge b-emerald" style="font-size:12px; padding:2px 8px;">Libre</span>' +
+              '</div>' +
+              '<div style="padding:12px; background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; display:flex; flex-direction:column; gap:6px; font-size:12px;">' +
+                '<div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">Estado:</span><strong style="color:#1e293b;">Sin Bloqueo Activo</strong></div>' +
+                '<div style="display:flex; justify-content:space-between; gap:6px;"><span style="color:#64748b;">Motivo:</span><span class="mono" style="color:#334155;">' + escapeHtml(d.reason) + '</span></div>' +
+                '<div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">Reloj:</span><strong style="color:#047857;">Sincronizado ES256</strong></div>' +
+              '</div>' +
+              '<div style="padding:12px; background:#eef2ff; border:1px solid #c7d2fe; border-radius:12px; font-size:12px; color:#312e81; line-height:1.55;">' +
+                '<strong>Llave 1 (Tutor):</strong> ' + (d.hasGrant ? '✅ Autorizado' : (d.isRevoked ? '🚫 Revocado' : '⏳ Pendiente')) + '<br/>' +
+                '<strong>Llave 2 (Docente):</strong> ' + (d.hasLock ? '🔒 Bloqueo ordenado' : '🟢 Libre') +
+              '</div>' +
+            '</div>' +
+            '<div style="text-align:center; padding-bottom:6px; font-size:12px; color:#64748b;">El teléfono se bloqueará automáticamente cuando el docente presione "Bloquear" y el tutor lo haya autorizado.</div>' +
+          '</div>'
+        );
+
+        const key1Badge = d.hasGrant
+          ? '<span class="badge b-emerald">AUTORIZADO</span>'
+          : (d.isRevoked ? '<span class="badge b-rose">REVOCADO</span>' : '<span class="badge b-amber">PENDIENTE</span>');
+        const key2Badge = d.hasLock
+          ? '<span class="badge b-rose">ORDEN ACTIVA</span>'
+          : '<span class="badge b-slate">SIN ORDEN</span>';
+
+        const tokensHtml = state.receivedTokens.length === 0
+          ? '<p style="margin:0; font-size:12px; color:#64748b;">Esperando mensajes del servidor (firmá una llave arriba o en Tutor/Docente)...</p>'
+          : state.receivedTokens.map((t) => '<div class="mono" style="padding:8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; font-size:12px; color:#475569; word-break:break-all;">' + escapeHtml(t.slice(0, 72)) + '...</div>').join('');
+
+        return '<div class="stack">' +
+          '<div class="card card-row-header">' +
+            '<div>' +
+              '<h2 class="h2">Simulador de Teléfono Alumno en Vivo</h2>' +
+              '<p class="help-text">Dispositivo (huella de su clave): <span class="mono" style="color:#334155;">' + escapeHtml(state.simDeviceId.slice(0, 12)) + '…</span> &middot; Alumno: <span class="mono" style="color:#334155;">' + escapeHtml(state.simStudentId) + '</span></p>' +
+            '</div>' +
+            '<div style="display:flex; flex-wrap:wrap; gap:8px;">' +
+              '<button type="button" id="btn-airplane" class="btn" style="font-size:12px; padding:8px 12px; background:' + (state.airplaneMode ? '#fef3c7' : '#f1f5f9') + '; color:' + (state.airplaneMode ? '#92400e' : '#334155') + '; border:1px solid ' + (state.airplaneMode ? '#fcd34d' : '#cbd5e1') + ';">' +
+                'Modo Avión ' + (state.airplaneMode ? 'ACTIVO' : 'desactivado') +
+              '</button>' +
+              '<button type="button" id="btn-reconnect" class="btn btn-soft-indigo">Reconectar</button>' +
+            '</div>' +
+          '</div>' +
+          (state.simToast ? '<div class="alert alert-success">' + escapeHtml(state.simToast) + '</div>' : '') +
+          '<div class="sim-grid">' +
+            '<div>' +
+              '<div class="sim-phone-outer">' +
+                '<div class="sim-notch">' +
+                  '<div style="width:10px; height:10px; border-radius:999px; background:#020617;"></div>' +
+                  '<div style="width:8px; height:8px; border-radius:999px; background:#1e3a8a;"></div>' +
+                '</div>' +
+                '<div class="sim-screen">' +
+                  '<div class="sim-status-bar">' +
+                    '<strong>' + escapeHtml(nowTime) + '</strong>' +
+                    '<span style="font-size:12px; color:' + (state.airplaneMode ? '#fbbf24' : '#34d399') + ';">' + (state.airplaneMode ? 'Sin red' : 'WS conectado') + ' · 98%</span>' +
+                  '</div>' +
+                  phoneInner +
+                '</div>' +
+                '<div class="sim-gesture"></div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="stack">' +
+              '<div class="card stack" style="gap:12px;">' +
+                '<h3 class="h3">Verificación de las Dos Llaves de Seguridad</h3>' +
+                '<div class="list-row" style="cursor:default;">' +
+                  '<div><strong>Llave 1 — Consentimiento del Tutor</strong><div class="help-text" style="margin:2px 0 0;">Firma de ventanas horarias escolares con clave privada P-256</div></div>' +
+                  key1Badge +
+                '</div>' +
+                '<div class="list-row" style="cursor:default;">' +
+                  '<div><strong>Llave 2 — Orden del Docente</strong><div class="help-text" style="margin:2px 0 0;">Comando firmado emitido por el docente de este aula</div></div>' +
+                  key2Badge +
+                '</div>' +
+                '<div style="display:flex; flex-wrap:wrap; gap:8px; padding-top:4px;">' +
+                  '<button type="button" id="btn-quick-tutor" class="btn ' + (d.hasGrant ? 'btn-rose' : 'btn-emerald') + '" style="font-size:12px; padding:8px 12px;">' + (d.hasGrant ? 'Simular Revocación Tutor' : 'Simular Autorización Tutor') + '</button>' +
+                  '<button type="button" id="btn-quick-teacher" class="btn ' + (d.hasLock ? 'btn-emerald' : 'btn-rose') + '" style="font-size:12px; padding:8px 12px;">' + (d.hasLock ? 'Simular Desbloqueo Docente' : 'Simular Bloqueo Docente') + '</button>' +
+                '</div>' +
+                '<div class="alert alert-amber">' +
+                  '<div><strong>Demostración de Anti-Evasión Offline:</strong><br/>Podés activar el botón <strong>"Modo Avión"</strong> mientras el teléfono está bloqueado: verás que la pantalla permanece bloqueada y la cuenta regresiva continúa exactamente igual gracias al reloj monotónico y las anclas firmadas.</div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="card stack" style="gap:10px;">' +
+                '<div style="font-size:12px; font-weight:700; color:#64748b; text-transform:uppercase;">Últimos Tokens JWS Ingestados por el Teléfono</div>' +
+                '<div class="stack" style="gap:6px; max-height:210px; overflow-y:auto;">' + tokensHtml + '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      }
+
+      function bindHandlers() {
+        if (state.activeTab === 'admin') {
+          const formEnroll = document.getElementById('form-enroll-student');
+          if (formEnroll) {
+            formEnroll.addEventListener('submit', (e) => {
+              e.preventDefault();
+              const internalId = document.getElementById('inp-internal-id').value.trim();
+              const alias = document.getElementById('inp-display-name').value.trim() || internalId;
+              state.adminInternalId = internalId;
+              state.adminDisplayName = alias;
+              let existing = state.students.find((s) => s.alias === alias);
+              if (!existing) {
+                const newSid = 'alu-' + Math.random().toString(16).slice(2, 8);
+                existing = { studentId: newSid, alias: alias, deviceEnrolled: false, classroomId: 'aula-101' };
+                state.students.unshift(existing);
+              }
+              state.selectedStudent = existing.studentId;
+              const ticket = 'tk_' + Math.random().toString(36).slice(2, 10);
+              state.adminQr = {
+                studentId: existing.studentId,
+                expiresAt: Date.now() + 15 * 60 * 1000,
+                payload: JSON.stringify({ v: 1, schoolId: state.schoolId, studentId: existing.studentId, ticket: ticket, url: 'http://192.0.2.10:5173' }),
+              };
+              state.adminMsg = { type: 'success', text: 'Alta de ' + alias + ': seudónimo ' + existing.studentId + '. QR listo.' };
+              render();
+            });
+          }
+
+          document.querySelectorAll('[data-select-student]').forEach((row) => {
+            row.addEventListener('click', () => {
+              state.selectedStudent = row.getAttribute('data-select-student');
+              render();
+            });
+          });
+
+          document.querySelectorAll('[data-issue-qr]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const sid = btn.getAttribute('data-issue-qr');
+              state.selectedStudent = sid;
+              const ticket = 'tk_' + Math.random().toString(36).slice(2, 10);
+              state.adminQr = {
+                studentId: sid,
+                expiresAt: Date.now() + 15 * 60 * 1000,
+                payload: JSON.stringify({ v: 1, schoolId: state.schoolId, studentId: sid, ticket: ticket, url: 'http://192.0.2.10:5173' }),
+              };
+              state.adminMsg = { type: 'success', text: 'QR nuevo para ' + studentAlias(sid) + '. Al usarlo, el teléfono anterior queda revocado.' };
+              render();
+            });
+          });
+
+          document.querySelectorAll('[data-add-to-class]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const cid = btn.getAttribute('data-add-to-class');
+              if (state.selectedStudent) {
+                state.adminMsg = { type: 'success', text: studentAlias(state.selectedStudent) + ' agregado al aula ' + cid };
+                render();
+              }
+            });
+          });
+
+          const formClass = document.getElementById('form-create-class');
+          if (formClass) {
+            formClass.addEventListener('submit', (e) => {
+              e.preventDefault();
+              const cid = document.getElementById('inp-class-id').value.trim();
+              const cname = document.getElementById('inp-class-name').value.trim();
+              if (cid && cname) {
+                if (!state.classrooms.some((c) => c.classroom_id === cid)) {
+                  state.classrooms.push({ classroom_id: cid, name: cname });
+                }
+                state.newClassroomId = '';
+                state.newClassroomName = '';
+                state.adminMsg = { type: 'success', text: 'Aula ' + cname + ' creada' };
+                render();
+              }
+            });
+          }
+
+          const btnExp = document.getElementById('btn-export-alias');
+          if (btnExp) btnExp.addEventListener('click', () => {
+            state.adminMsg = { type: 'success', text: 'Alias locales exportados en JSON (los nombres nunca salen al servidor).' };
+            render();
+          });
+          const btnImp = document.getElementById('btn-import-alias');
+          if (btnImp) btnImp.addEventListener('click', () => {
+            state.adminMsg = { type: 'success', text: 'Importación simulada: ' + state.students.length + ' nombres cargados en este navegador.' };
+            render();
+          });
+        }
+
+        if (state.activeTab === 'tutor') {
+          const gInp = document.getElementById('inp-tutor-gid');
+          const sInp = document.getElementById('inp-tutor-sid');
+          if (gInp) gInp.addEventListener('input', (e) => { state.tutorGid = e.target.value; });
+          if (sInp) sInp.addEventListener('input', (e) => { state.simStudentId = e.target.value; });
+
+          const regBtn = document.getElementById('btn-register-tutor');
+          if (regBtn) regBtn.addEventListener('click', () => {
+            state.tutorRegistered = true;
+            state.tutorMsg = { type: 'success', text: 'Clave del tutor registrada exitosamente en el padrón escolar' };
+            render();
+          });
+
+          const grantBtn = document.getElementById('btn-sign-grant');
+          if (grantBtn) grantBtn.addEventListener('click', () => { signTutorGrant(); render(); });
+
+          const revokeBtn = document.getElementById('btn-sign-revoke');
+          if (revokeBtn) revokeBtn.addEventListener('click', () => { signTutorRevoke(); render(); });
+        }
+
+        if (state.activeTab === 'teacher') {
+          const tInp = document.getElementById('inp-teacher-tid');
+          const cInp = document.getElementById('inp-teacher-class');
+          if (tInp) tInp.addEventListener('input', (e) => { state.teacherTid = e.target.value; });
+          if (cInp) cInp.addEventListener('input', (e) => { state.teacherClassroomId = e.target.value; });
+
+          const regBtn = document.getElementById('btn-register-teacher');
+          if (regBtn) regBtn.addEventListener('click', () => {
+            state.teacherMsg = { type: 'success', text: 'Docente ' + state.teacherTid + ' registrado en el aula ' + state.teacherClassroomId };
+            render();
+          });
+
+          const lockBtn = document.getElementById('btn-teacher-lock');
+          if (lockBtn) lockBtn.addEventListener('click', () => { triggerTeacherLock(80); render(); });
+
+          const unlockBtn = document.getElementById('btn-teacher-unlock');
+          if (unlockBtn) unlockBtn.addEventListener('click', () => { triggerTeacherUnlock(); render(); });
+
+          const refBtn = document.getElementById('btn-teacher-refresh');
+          if (refBtn) refBtn.addEventListener('click', () => {
+            state.teacherMsg = { type: 'success', text: 'Acuses del aula actualizados.' };
+            render();
+          });
+        }
+
+        if (state.activeTab === 'simulator') {
+          const airBtn = document.getElementById('btn-airplane');
+          if (airBtn) airBtn.addEventListener('click', () => {
+            state.airplaneMode = !state.airplaneMode;
+            state.simToast = state.airplaneMode
+              ? 'Modo Avión activado: el WebSocket se cerró, pero el teléfono mantiene su decisión local.'
+              : 'Conexión restablecida.';
+            if (!state.airplaneMode && state.pendingOfflineTokens.length > 0) {
+              state.receivedTokens = state.pendingOfflineTokens.reverse().concat(state.receivedTokens).slice(0, 8);
+              state.pendingOfflineTokens = [];
+            }
+            render();
+          });
+
+          const recBtn = document.getElementById('btn-reconnect');
+          if (recBtn) recBtn.addEventListener('click', () => {
+            if (!state.airplaneMode && state.pendingOfflineTokens.length > 0) {
+              state.receivedTokens = state.pendingOfflineTokens.reverse().concat(state.receivedTokens).slice(0, 8);
+              state.pendingOfflineTokens = [];
+            }
+            state.simToast = state.airplaneMode
+              ? 'Modo Avión activo: desactivalo para sincronizar.'
+              : 'WebSocket autenticado por desafío ES256 y hora sincronizada.';
+            render();
+          });
+
+          const b911 = document.getElementById('btn-sim-911');
+          if (b911) b911.addEventListener('click', () => {
+            state.simToast = 'Marcando al 911 (llamada de emergencia siempre permitida por protocolo).';
+            render();
+          });
+
+          const qt = document.getElementById('btn-quick-tutor');
+          if (qt) qt.addEventListener('click', () => {
+            if (state.tutorState === 'granted') signTutorRevoke();
+            else signTutorGrant();
+            state.simToast = '';
+            render();
+          });
+
+          const qd = document.getElementById('btn-quick-teacher');
+          if (qd) qd.addEventListener('click', () => {
+            if (state.teacherLock) triggerTeacherUnlock();
+            else triggerTeacherLock(80);
+            state.simToast = '';
+            render();
+          });
+        }
+      }
+
+      function render() {
+        document.querySelectorAll('.nav-pill[data-tab]').forEach((btn) => {
+          const t = btn.getAttribute('data-tab');
+          btn.className = 'nav-pill' + (t === state.activeTab ? ' active-' + t : '');
+        });
+
+        const main = document.getElementById('app-main');
+        if (state.activeTab === 'admin') main.innerHTML = renderAdmin();
+        else if (state.activeTab === 'tutor') main.innerHTML = renderTutor();
+        else if (state.activeTab === 'teacher') main.innerHTML = renderTeacher();
+        else main.innerHTML = renderSimulator();
+
+        bindHandlers();
+      }
+
+      document.querySelectorAll('.nav-pill[data-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.activeTab = btn.getAttribute('data-tab');
+          state.simToast = '';
+          render();
+        });
+      });
+
+      document.getElementById('btn-reset-demo').addEventListener('click', () => {
+        state = createInitialState();
+        render();
+      });
+
+      setInterval(() => {
+        if (state.activeTab === 'simulator') {
+          const cd = document.getElementById('sim-countdown-val');
+          if (cd) cd.textContent = formatCountdown();
+        }
+      }, 1000);
+
+      render();
+    })();
+  </script>
+</body>
+</html>

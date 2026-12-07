@@ -36,6 +36,7 @@
 | [Operaciones](operaciones.md) | Desarrollo/DevOps | ¿Cómo se instala, ejecuta y diagnostica? |
 | [Seguridad](seguridad.md) | Revisores | ¿Qué protege el sistema y qué falta para producción? |
 | [Plan de implementación](plan-implementacion.md) | Equipo técnico | ¿Qué se construye en cada sprint, con qué dependencias y en qué orden? |
+| [Vistas previas de interfaces](previews/index.html) | Revisores y equipo | ¿Cómo se ven el APK del alumno y las pantallas web (Escuela, Tutor, Docente y Simulador)? |
 
 ## Flujo de lectura
 
