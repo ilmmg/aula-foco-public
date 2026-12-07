@@ -1,174 +1,37 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Linking, SafeAreaView } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Linking, Text, TouchableOpacity, View } from 'react-native';
+import type { DecisionInfo } from '../enforcement.ts';
 
-interface LockScreenProps {
-  lockedUntil: number | null;
-  reason: string;
-}
-
-export function LockScreen({ lockedUntil }: LockScreenProps) {
-  const [timeLeft, setTimeLeft] = useState<string>('Calculando...');
-
+/** Pantalla de pausa dentro de la app. Fuera de ella, la muestra el servicio de accesibilidad. */
+export function LockScreen({ decision }: { decision: DecisionInfo }) {
+  const [, tick] = useState(0);
   useEffect(() => {
-    function updateCountdown() {
-      if (!lockedUntil) {
-        setTimeLeft('En curso');
-        return;
-      }
-      const now = Date.now();
-      const diff = Math.max(0, lockedUntil - now);
-      if (diff === 0) {
-        setTimeLeft('Finalizando...');
-        return;
-      }
-      const minutes = Math.floor(diff / 60000);
-      const seconds = Math.floor((diff % 60000) / 1000);
-      setTimeLeft(`${minutes}m ${seconds < 10 ? '0' : ''}${seconds}s`);
-    }
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
 
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 1000);
-    return () => clearInterval(interval);
-  }, [lockedUntil]);
-
-  function handleEmergencyCall() {
-    Linking.openURL('tel:911').catch((err) => console.log('Error abriendo discador:', err));
-  }
+  const until = decision.lockedUntil;
+  const left = until === null ? null : Math.max(0, until - Date.now());
+  const countdown = left === null ? '' : `${Math.floor(left / 60000)} min ${String(Math.floor((left % 60000) / 1000)).padStart(2, '0')} s`;
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-        {/* Escudo visual */}
-        <View style={styles.shieldBadge}>
-          <Text style={styles.shieldIcon}>🛡️</Text>
-        </View>
-
-        <Text style={styles.title}>Modo Aula Foco Activo</Text>
-        <Text style={styles.subtitle}>
-          Este dispositivo se encuentra pausado temporalmente por orden docente durante el horario escolar autorizado por tu tutor.
+    <View style={{ flex: 1, backgroundColor: '#0f172a', alignItems: 'center', justifyContent: 'center', padding: 32, gap: 16 }}>
+      <Text style={{ fontSize: 56 }}>🛡️</Text>
+      <Text style={{ color: '#fff', fontSize: 26, fontWeight: '700' }}>Pausa de clase</Text>
+      <Text style={{ color: '#cbd5e1', fontSize: 15, textAlign: 'center' }}>
+        Tu docente pausó el teléfono durante la clase, dentro del horario que autorizó tu tutor.
+      </Text>
+      {until !== null && (
+        <Text style={{ color: '#fca5a5', fontSize: 18, fontWeight: '700' }}>
+          Hasta las {new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {countdown}
         </Text>
-
-        {/* Cuenta Regresiva */}
-        <View style={styles.timerCard}>
-          <Text style={styles.timerLabel}>TIEMPO RESTANTE DE CLASE</Text>
-          <Text style={styles.timerValue}>{timeLeft}</Text>
-          {lockedUntil && (
-            <Text style={styles.timerSubtext}>
-              Desbloqueo automático a las {new Date(lockedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} hs
-            </Text>
-          )}
-        </View>
-
-        {/* Garantía de Privacidad */}
-        <View style={styles.privacyCard}>
-          <Text style={styles.privacyText}>
-            🔒 <Text style={styles.bold}>Garantía de Privacidad:</Text> Aula Foco no accede a tus mensajes, fotos, aplicaciones ni historial. Solo gestiona la pausa temporal del aula.
-          </Text>
-        </View>
-
-        {/* Botón de Emergencia (RFC y protocolo §11: llamadas nunca bloqueadas) */}
-        <TouchableOpacity style={styles.emergencyButton} onPress={handleEmergencyCall}>
-          <Text style={styles.emergencyText}>📞 Llamada de Emergencia (911)</Text>
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+      )}
+      <TouchableOpacity
+        style={{ backgroundColor: '#dc2626', borderRadius: 12, paddingVertical: 14, paddingHorizontal: 24 }}
+        onPress={() => Linking.openURL('tel:911').catch(() => {})}
+      >
+        <Text style={{ color: '#fff', fontWeight: '700' }}>Llamada de emergencia</Text>
+      </TouchableOpacity>
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0f172a', // Slate 900
-  },
-  content: {
-    flex: 1,
-    padding: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  shieldBadge: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)', // Rose con transparencia
-    borderWidth: 2,
-    borderColor: '#ef4444',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  shieldIcon: {
-    fontSize: 48,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#ffffff',
-    textAlign: 'center',
-    marginBottom: 10,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#94a3b8',
-    textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 28,
-  },
-  timerCard: {
-    width: '100%',
-    backgroundColor: 'rgba(30, 41, 59, 0.8)',
-    borderRadius: 16,
-    padding: 20,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#334155',
-    marginBottom: 24,
-  },
-  timerLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#f87171',
-    letterSpacing: 1,
-    marginBottom: 8,
-  },
-  timerValue: {
-    fontSize: 40,
-    fontWeight: '800',
-    color: '#ffffff',
-    letterSpacing: 2,
-  },
-  timerSubtext: {
-    fontSize: 12,
-    color: '#64748b',
-    marginTop: 6,
-  },
-  privacyCard: {
-    width: '100%',
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
-    borderRadius: 12,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#1e293b',
-    marginBottom: 24,
-  },
-  privacyText: {
-    fontSize: 12,
-    color: '#cbd5e1',
-    lineHeight: 18,
-  },
-  bold: {
-    fontWeight: 'bold',
-  },
-  emergencyButton: {
-    width: '100%',
-    backgroundColor: '#dc2626',
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  emergencyText: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: 'bold',
-  },
-});

@@ -47,7 +47,10 @@ export function SchoolAdmin({ schoolId }: { schoolId: string }) {
   async function issueQr(studentId: string) {
     const { data } = await api(`/schools/${schoolId}/students/${studentId}/enrollment-tickets`, { body: {} });
     if (!data.ok) throw new Error(data.error);
-    const url = await QRCode.toDataURL(data.qrData, { width: 280, margin: 2 });
+    // El teléfono necesita saber a qué servidor conectarse: se agrega la dirección de este portal
+    // (en desarrollo, Vite reenvía /api y /ws al backend).
+    const qrData = JSON.stringify({ ...JSON.parse(data.qrData), url: window.location.origin });
+    const url = await QRCode.toDataURL(qrData, { width: 280, margin: 2 });
     setQr({ url, studentId, expiresAt: data.expiresAt });
   }
 

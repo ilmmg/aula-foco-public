@@ -1,56 +1,72 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { View, StyleSheet } from 'react-native';
-import type { Decision, Enrollment } from '../core/src/types.ts';
-import { engineBridge } from './src/engine-bridge.ts';
+import { enforcement, type Status } from './src/enforcement.ts';
 import { EnrollmentScreen } from './src/screens/EnrollmentScreen.tsx';
-import { LockScreen } from './src/screens/LockScreen.tsx';
+import { OnboardingScreen } from './src/screens/OnboardingScreen.tsx';
 import { DashboardScreen } from './src/screens/DashboardScreen.tsx';
+import { LockScreen } from './src/screens/LockScreen.tsx';
 
 export default function App() {
-  const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
-  const [decision, setDecision] = useState<Decision | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [onboarding, setOnboarding] = useState(false);
+  const [reenrolling, setReenrolling] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(() => {
+    enforcement.getStatus().then(setStatus, (e) => setError(String(e?.message ?? e)));
+  }, []);
 
   useEffect(() => {
-    if (enrollment) {
-      engineBridge.init(enrollment);
-      const unsubscribe = engineBridge.onDecision((newDecision) => {
-        setDecision(newDecision);
-      });
-      return () => unsubscribe();
+    if (!enforcement.available) {
+      setError('Esta app necesita su módulo nativo: instalá el APK de Aula Foco (no funciona en Expo Go).');
+      return;
     }
-  }, [enrollment]);
+    refresh();
+    // Al volver de Ajustes (accesibilidad, batería) se relee el estado.
+    const appState = AppState.addEventListener('change', (s) => s === 'active' && refresh());
+    const decisions = enforcement.onDecision((decision) => setStatus((prev) => (prev ? { ...prev, decision } : prev)));
+    return () => {
+      appState.remove();
+      decisions();
+    };
+  }, [refresh]);
 
-  function handleEnroll(serverUrl: string, enr: Enrollment) {
-    engineBridge.setServerUrl(serverUrl);
-    setEnrollment(enr);
-  }
+  useEffect(() => {
+    if (status?.enrolled) enforcement.startProtection().catch(() => {});
+  }, [status?.enrolled]);
 
-  function handleReset() {
-    setEnrollment(null);
-    setDecision(null);
+  let screen: React.ReactNode;
+  if (error) {
+    screen = (
+      <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
+        <Text style={{ color: '#dc2626', fontSize: 15 }}>{error}</Text>
+      </View>
+    );
+  } else if (!status) {
+    screen = <View style={{ flex: 1 }} />;
+  } else if (!status.enrolled || reenrolling) {
+    screen = (
+      <EnrollmentScreen
+        onEnrolled={(next) => {
+          setStatus(next);
+          setReenrolling(false);
+          setOnboarding(true);
+        }}
+      />
+    );
+  } else if (onboarding || !status.accessibilityEnabled) {
+    screen = <OnboardingScreen status={status} onRefresh={refresh} onDone={() => setOnboarding(false)} />;
+  } else if (status.decision?.locked) {
+    screen = <LockScreen decision={status.decision} />;
+  } else {
+    screen = <DashboardScreen status={status} onReenroll={() => setReenrolling(true)} />;
   }
 
   return (
-    <View style={styles.container}>
-      <StatusBar style={decision?.locked ? 'light' : 'dark'} />
-      {!enrollment ? (
-        <EnrollmentScreen onEnroll={handleEnroll} />
-      ) : decision?.locked ? (
-        <LockScreen lockedUntil={decision.lockedUntil} reason={decision.reason} />
-      ) : (
-        <DashboardScreen
-          enrollment={enrollment}
-          decision={decision}
-          onResetEnrollment={handleReset}
-        />
-      )}
+    <View style={{ flex: 1 }}>
+      <StatusBar style={status?.decision?.locked ? 'light' : 'dark'} />
+      {screen}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-});

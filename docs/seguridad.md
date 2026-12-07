@@ -105,6 +105,11 @@ En desarrollo se usa HTTP/WS sin TLS. En producción: HTTPS/WSS, `AF_CORS_ORIGIN
 con la lista de orígenes, y un proxy que fije la IP real del cliente para los
 límites de peticiones.
 
+La app del alumno del MVP habilita tráfico HTTP (`usesCleartextTraffic` en
+`mobile/app.json`) solo para hablar con el servidor de desarrollo. Las firmas
+protegen los mensajes, pero no la confidencialidad del canal: antes del piloto,
+servir HTTPS/WSS y quitar esa opción.
+
 #### Privacidad residual
 
 Aunque no haya datos personales, la base relaciona seudónimos, aulas y estado de

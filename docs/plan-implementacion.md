@@ -318,6 +318,29 @@ un Samsung y un Xiaomi):
 - [ ] Cambiar hora o zona horaria no adelanta el desbloqueo (QA-04).
 - [ ] La llamada de emergencia y la llamada a los tutores siempre funcionan.
 
+**Avance (2026-12-04).** Código completo y el APK compila; los cuatro criterios de
+arriba requieren teléfonos físicos y quedan como checklist en el PR. Diferencias con
+la tabla:
+
+- `core-kotlin` se compila dentro del módulo con un `srcDir` en lugar de
+  `include(":core-kotlin")`: evita sumar un subproyecto JVM (y su plugin de Kotlin)
+  al build de Android.
+- El servicio, los receptores y el servicio de accesibilidad se declaran en el
+  `AndroidManifest.xml` del módulo, que Android fusiona solo: el config plugin
+  `withAulaFocoNative.js` se eliminó. Permisos y `SYSTEM_ALERT_WINDOW` bloqueado,
+  en `app.json`.
+- La pantalla de pausa no exime a la propia app (sus eventos se ignoran para que
+  no titile); exime el marcador por defecto, `com.android.phone`,
+  `com.android.server.telecom` y `com.android.systemui`.
+- Llamar a los tutores abre el marcador sin número: el servidor no guarda
+  teléfonos (cero datos personales).
+- El estado se persiste con `StateCodec` (en `core-kotlin`), que se prueba contra
+  los 789 pasos de los vectores.
+- `core-kotlin` pasó a ser portable a Android: base64url propio, firmas DER con
+  `SHA256withECDSA` y parámetros de P-256 como constantes (`SHA256withECDSAinP1363Format`
+  y `java.util.Base64` no existen en Android).
+- MVP: `usesCleartextTraffic` para hablar con el servidor de desarrollo por HTTP.
+
 ### Sprint 3 — Backend sin PII, cifrado y credencial de dispositivo (2 semanas)
 
 **Objetivo.** El backend no guarda datos personales, cifra lo sensible y solo

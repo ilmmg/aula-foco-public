@@ -11,11 +11,17 @@
         "backgroundColor": "#4f46e5"
       },
       "permissions": [
-        "SYSTEM_ALERT_WINDOW",
-        "BIND_ACCESSIBILITY_SERVICE",
-        "FOREGROUND_SERVICE",
+        "CAMERA",
         "INTERNET",
-        "ACCESS_NETWORK_STATE"
+        "ACCESS_NETWORK_STATE",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_SPECIAL_USE",
+        "RECEIVE_BOOT_COMPLETED",
+        "POST_NOTIFICATIONS",
+        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+      ],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
     "plugins": [
@@ -25,7 +31,22 @@
           "backgroundColor": "#4f46e5"
         }
       ],
-      "./plugins/withAulaFocoNative.js"
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Aula Foco usa la cámara solo para escanear el QR de enrolamiento que muestra la escuela.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
     ]
   }
 }
