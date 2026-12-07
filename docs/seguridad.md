@@ -109,7 +109,7 @@ límites de peticiones.
 
 Aunque no haya datos personales, la base relaciona seudónimos, aulas y estado de
 bloqueo. Aplicar retención, borrado, consentimiento y revisión conforme a la
-jurisdicción (en Argentina, Ley 25.326).
+jurisdicción (normativa local de protección de datos personales).
 
 ## Requisitos antes de producción
 

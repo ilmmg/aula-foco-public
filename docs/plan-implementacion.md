@@ -476,8 +476,8 @@ Pendientes de la checklist de [seguridad](seguridad.md):
   notificación a los tutores (§2).
 - Backups cifrados y restauración probada.
 - Prueba de carga: 1 000 teléfonos conectados por escuela.
-- Revisión de privacidad y legal (en Argentina, Ley 25.326 de protección de
-  datos personales).
+- Revisión de privacidad y legal conforme a la normativa local de protección
+  de datos personales.
 - Piloto en un aula durante dos semanas con la checklist QA-01 a QA-08.
 
 ## 7. Dependencias consolidadas
@@ -550,7 +550,7 @@ flowchart LR
 | Riesgo | Mitigación |
 |---|---|
 | Google Play restringe `AccessibilityService` fuera de usos de accesibilidad | No afecta al MVP: se distribuye por instalación directa (D5). Si después se publica en Play: declaración en Play Console y aviso destacado en el onboarding |
-| Verificación obligatoria de desarrolladores de Google para apps instaladas fuera de Play (anunciada para 2026–2027, con despliegue por país) | Antes del piloto, confirmar si ya rige en Argentina y, si rige, registrar la identidad de desarrollador y el nombre de paquete. Sin eso, los teléfonos certificados podrían rechazar el APK |
+| Verificación obligatoria de desarrolladores de Google para apps instaladas fuera de Play (anunciada para 2026–2027, con despliegue por país) | Antes del piloto, confirmar si ya rige en el país del despliegue y, si rige, registrar la identidad de desarrollador y el nombre de paquete. Sin eso, los teléfonos certificados podrían rechazar el APK |
 | Play Protect puede advertir o frenar un APK que pide accesibilidad | Firmar siempre con la misma clave, explicar la advertencia en el onboarding y probarlo en los teléfonos del piloto |
 | El modo de Protección Avanzada de Android 16 puede desactivar servicios de accesibilidad que no son herramientas de accesibilidad | Detectarlo y reportar `ACCESSIBILITY_OFF`; documentarlo para las familias |
 | Fabricantes que cierran servicios en segundo plano (Xiaomi, Samsung, …) | Paso 3 del onboarding y pruebas en esos equipos (Sprint 2) |

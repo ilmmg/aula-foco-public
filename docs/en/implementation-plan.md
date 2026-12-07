@@ -473,8 +473,7 @@ Remaining items from the [security](security.md) checklist:
 - Hash-chained audit log for roster changes and guardian notification (§2).
 - Encrypted backups and a tested restore.
 - Load test: 1,000 connected phones per school.
-- Privacy and legal review (in Argentina, Law 25.326 on personal data
-  protection).
+- Privacy and legal review under applicable local data-protection laws.
 - Two-week pilot in one classroom with the QA-01 to QA-08 checklist.
 
 ## 7. Consolidated dependencies
@@ -547,7 +546,7 @@ flowchart LR
 | Risk | Mitigation |
 |---|---|
 | Google Play restricts `AccessibilityService` outside accessibility use | Does not affect the MVP: it ships by direct install (D5). If it later goes to Play: Play Console declaration and prominent disclosure in onboarding |
-| Google's mandatory developer verification for apps installed outside Play (announced for 2026–2027, rolled out by country) | Before the pilot, confirm whether it applies in Argentina and, if so, register the developer identity and package name. Without it, certified phones could reject the APK |
+| Google's mandatory developer verification for apps installed outside Play (announced for 2026–2027, rolled out by country) | Before the pilot, confirm whether it applies in the deployment country and, if so, register the developer identity and package name. Without it, certified phones could reject the APK |
 | Play Protect may warn about or stop an APK that requests accessibility | Always sign with the same key, explain the warning in onboarding, and test it on the pilot phones |
 | Android 16 Advanced Protection mode may disable accessibility services that are not accessibility tools | Detect it and report `ACCESSIBILITY_OFF`; document it for families |
 | Vendors that kill background services (Xiaomi, Samsung, …) | Onboarding step 3 and testing on those devices (Sprint 2) |

@@ -456,7 +456,7 @@
               <option value="SESSION_EXPIRED">SESSION_EXPIRED — La última pausa ya terminó.</option>
               <option value="NO_GUARDIAN_ROSTER">NO_GUARDIAN_ROSTER — La escuela todavía no cargó a tus tutores.</option>
               <option value="NO_AUTHORIZATION">NO_AUTHORIZATION — Tus tutores todavía no autorizaron pausas.</option>
-              <option value="REVOKED_BY_GUARDIAN">REVOKED_BY_GUARDIAN — Tu tutor se opuso a las pausas (art. 641 CCyC).</option>
+              <option value="REVOKED_BY_GUARDIAN">REVOKED_BY_GUARDIAN — Tu tutor se opuso a las pausas.</option>
               <option value="OUTSIDE_AUTHORIZED_WINDOW">OUTSIDE_AUTHORIZED_WINDOW — Fuera del horario autorizado por tu tutor.</option>
             </select>
           </div>
@@ -491,7 +491,7 @@
         SESSION_EXPIRED: 'La última pausa ya terminó.',
         NO_GUARDIAN_ROSTER: 'La escuela todavía no cargó a tus tutores.',
         NO_AUTHORIZATION: 'Tus tutores todavía no autorizaron pausas.',
-        REVOKED_BY_GUARDIAN: 'Tu tutor se opuso a las pausas (art. 641 CCyC): el teléfono queda libre.',
+        REVOKED_BY_GUARDIAN: 'Tu tutor se opuso a las pausas: el teléfono queda libre.',
         OUTSIDE_AUTHORIZED_WINDOW: 'El docente pidió una pausa, pero estás fuera del horario que autorizó tu tutor.',
       };
 
@@ -730,7 +730,7 @@
           border: '1px solid #cbd5e1', borderRadius: '10px', padding: '12px', fontSize: '14px',
           backgroundColor: '#ffffff', color: '#0f172a', width: '100%', boxSizing: 'border-box',
         });
-        urlInput.placeholder = 'http://192.168.0.10:5173';
+        urlInput.placeholder = 'http://192.0.2.10:5173';
         urlInput.value = state.serverUrl;
 
         let enrollTextBtn = null;
@@ -887,7 +887,7 @@
           el('div', { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px', color: '#475569' }, 'Escuela: escuela-demo'),
           el('div', { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px', color: '#475569' }, 'Alumno: alu-7f9a2c'),
           el('div', { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px', color: '#475569' }, 'Teléfono: 9c4e1b8a2f70d315…'),
-          el('div', { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px', color: '#475569', wordBreak: 'break-all' }, 'Servidor: http://192.168.0.10:3000'),
+          el('div', { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px', color: '#475569', wordBreak: 'break-all' }, 'Servidor: http://192.0.2.10:3000'),
         ]));
         return scroll;
       }
@@ -1027,7 +1027,7 @@
       btnFillSampleQr.addEventListener('click', () => {
         state.scanning = false;
         state.pastedQr = '{"v":1,"schoolId":"escuela-demo","studentId":"alu-7f9a2c","ticket":"tk_demo_9f2a1c8e"}';
-        state.serverUrl = 'http://192.168.0.10:3000';
+        state.serverUrl = 'http://192.0.2.10:3000';
         render();
         showToast('QR de ejemplo cargado: ahora podés tocar "Enrolar con el texto".');
       });

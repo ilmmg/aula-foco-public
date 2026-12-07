@@ -774,7 +774,7 @@
         const currentStateText = state.tutorState === 'granted'
           ? '<span class="badge b-emerald">Autorización activa (secuencia ' + state.tutorSeq + ')</span>'
           : state.tutorState === 'revoked'
-            ? '<span class="badge b-rose">Oposición / Revocación activa (Art. 641 CCyC)</span>'
+            ? '<span class="badge b-rose">Oposición / Revocación activa</span>'
             : '<span class="badge b-amber">Sin autorización firmada todavía</span>';
 
         return '<div class="stack">' +
@@ -811,7 +811,7 @@
                 '<div><strong>Horario Escolar Autorizado:</strong><br/>Lunes a Viernes de 08:00 a 13:00 hs. Fuera de este rango, el teléfono del alumno se desbloquea de inmediato sin importar lo que ordene el docente.</div>' +
               '</div>' +
               '<button type="button" id="btn-sign-grant" class="btn btn-emerald btn-full">Firmar y Habilitar Bloqueo (af-grant)</button>' +
-              '<button type="button" id="btn-sign-revoke" class="btn btn-rose btn-full">Revocar / Oponerme (Art. 641 CCyC)</button>' +
+              '<button type="button" id="btn-sign-revoke" class="btn btn-rose btn-full">Revocar / Oponerme</button>' +
             '</div>' +
           '</div>' +
           tokenBox +
@@ -1097,7 +1097,7 @@
               state.adminQr = {
                 studentId: existing.studentId,
                 expiresAt: Date.now() + 15 * 60 * 1000,
-                payload: JSON.stringify({ v: 1, schoolId: state.schoolId, studentId: existing.studentId, ticket: ticket, url: 'http://192.168.0.10:5173' }),
+                payload: JSON.stringify({ v: 1, schoolId: state.schoolId, studentId: existing.studentId, ticket: ticket, url: 'http://192.0.2.10:5173' }),
               };
               state.adminMsg = { type: 'success', text: 'Alta de ' + alias + ': seudónimo ' + existing.studentId + '. QR listo.' };
               render();
@@ -1120,7 +1120,7 @@
               state.adminQr = {
                 studentId: sid,
                 expiresAt: Date.now() + 15 * 60 * 1000,
-                payload: JSON.stringify({ v: 1, schoolId: state.schoolId, studentId: sid, ticket: ticket, url: 'http://192.168.0.10:5173' }),
+                payload: JSON.stringify({ v: 1, schoolId: state.schoolId, studentId: sid, ticket: ticket, url: 'http://192.0.2.10:5173' }),
               };
               state.adminMsg = { type: 'success', text: 'QR nuevo para ' + studentAlias(sid) + '. Al usarlo, el teléfono anterior queda revocado.' };
               render();

@@ -3,7 +3,7 @@
 // Para cada tutor activo del padrón vale su ÚLTIMA declaración (mayor seq): autorización o revocación.
 // Se consideran las declaraciones guardadas bajo su gid y también las firmadas con su clave actual
 // bajo otro gid (si la escuela le cambia la etiqueta, su oposición no se pierde).
-//  - Si algún tutor activo revocó, no hay bloqueo (la oposición prevalece, CCyC art. 641).
+//  - Si algún tutor activo revocó, no hay bloqueo (la oposición expresa prevalece).
 //  - Política "any": basta un tutor; ventanas = unión.  "all": todos deben autorizar; ventanas = intersección.
 
 package com.aulafoco.core

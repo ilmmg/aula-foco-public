@@ -19,7 +19,7 @@ export function DashboardScreen({ enrollment, decision, onResetEnrollment }: Das
       case 'NO_AUTHORIZATION':
         return 'Tus tutores aún no han firmado la autorización de ventanas horarias.';
       case 'REVOKED_BY_GUARDIAN':
-        return 'Tu tutor expresó su oposición al bloqueo (Art. 641 CCyC). El teléfono permanece libre.';
+        return 'Tu tutor expresó su oposición al bloqueo. El teléfono permanece libre.';
       case 'SESSION_PENDING':
         return 'Hay un bloqueo programado para más tarde.';
       case 'NO_TRUSTED_TIME':

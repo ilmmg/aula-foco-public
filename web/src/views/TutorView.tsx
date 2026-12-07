@@ -236,7 +236,7 @@ export function TutorView({ schoolId }: { schoolId: string }) {
               className="w-full bg-rose-600 hover:bg-rose-700 text-white font-semibold py-2.5 px-4 rounded-lg text-sm flex items-center justify-center gap-2 transition"
             >
               <ShieldAlert className="w-5 h-5" />
-              Revocar / Oponerme (Art. 641 CCyC)
+              Revocar / Oponerme
             </button>
           </div>
         </div>

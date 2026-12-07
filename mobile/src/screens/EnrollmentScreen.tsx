@@ -70,7 +70,7 @@ export function EnrollmentScreen({ onEnroll }: EnrollmentScreenProps) {
             style={styles.input}
             value={serverUrl}
             onChangeText={setServerUrl}
-            placeholder="http://192.168.1.50:3000"
+            placeholder="http://192.0.2.10:3000"
             autoCapitalize="none"
           />
 

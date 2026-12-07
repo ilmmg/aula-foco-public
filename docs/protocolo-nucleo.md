@@ -306,7 +306,7 @@ Para cada tutor **activo** del padrón se toma su **última declaración**:
 
 Con eso:
 
-- Si **algún** tutor activo revocó → `REVOKED_BY_GUARDIAN`. Es la oposición expresa del art. 641 del CCyC: prevalece sobre la presunción de conformidad.
+- Si **algún** tutor activo revocó → `REVOKED_BY_GUARDIAN`. La oposición expresa de cualquier tutor activo prevalece sobre el consentimiento de los demás.
 - Política `any`: basta un tutor; las ventanas efectivas son la **unión** de las autorizaciones vigentes.
 - Política `all`: todos los tutores activos deben autorizar; las ventanas efectivas son la **intersección**.
 - Una autorización con `classroomIds` solo cuenta para esas aulas. Los tutores suspendidos no cuentan.
