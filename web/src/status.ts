@@ -83,8 +83,17 @@ export function timeQualityLabel(quality: string | null | undefined): string {
   }
 }
 
-export function classifyAck(ack: StudentAck, now = Date.now()): StatusPresentation {
-  if (!ack.deviceEnrolled) {
+export function formatThresholdLabel(thresholdMs = STALE_ACK_MS): string {
+  const mins = Math.max(1, Math.round(thresholdMs / 60_000));
+  return `> ${mins} min`;
+}
+
+export function classifyAck(
+  ack: StudentAck,
+  now = Date.now(),
+  thresholdMs = STALE_ACK_MS,
+): StatusPresentation {
+  if (!ack.deviceEnrolled || ack.signal === 'unenrolled') {
     return {
       category: 'unenrolled',
       label: 'Sin teléfono',
@@ -95,24 +104,49 @@ export function classifyAck(ack: StudentAck, now = Date.now()): StatusPresentati
     };
   }
 
-  if (ack.locked === null || ack.updatedAt === null) {
+  const serverNoSignal = ack.noSignal === true || ack.signal === 'no_signal';
+  const serverActive = ack.noSignal === false || ack.signal === 'active';
+  const lastRef = ack.lastSeenAt ?? ack.updatedAt;
+  const thresholdLabel = formatThresholdLabel(thresholdMs);
+
+  if (serverNoSignal) {
     return {
       category: 'offline',
-      label: 'Sin conexión',
-      code: 'NO_ACK',
-      detail: 'Teléfono enrolado, sin acuse recibido todavía',
+      label: `Sin señal (${thresholdLabel})`,
+      code: ack.reason ?? 'NO_SIGNAL',
+      detail:
+        ack.reason && lastRef !== null
+          ? `Último estado: ${reasonLabel(ack.reason)} (${formatRelativeTime(lastRef, now)})`
+          : lastRef !== null
+            ? `Última señal ${formatRelativeTime(lastRef, now)}`
+            : 'Teléfono enrolado, sin señal ni acuse recibido todavía',
       tone: 'neutral',
       isStale: true,
     };
   }
 
-  const isStale = now - ack.updatedAt > STALE_ACK_MS;
+  if (ack.locked === null || ack.updatedAt === null) {
+    return {
+      category: 'offline',
+      label: ack.connected === true ? 'Sin acuse' : 'Sin señal',
+      code: 'NO_ACK',
+      detail:
+        ack.connected === true
+          ? 'Teléfono conectado, esperando primer acuse'
+          : 'Teléfono enrolado, sin señal ni acuse recibido todavía',
+      tone: 'neutral',
+      isStale: ack.connected !== true,
+    };
+  }
+
+  const fallbackStale = now - (lastRef ?? ack.updatedAt) > thresholdMs;
+  const isStale = serverActive ? false : fallbackStale;
   if (isStale) {
     return {
       category: 'offline',
-      label: 'Sin conexión',
-      code: ack.reason ?? 'OFFLINE',
-      detail: `Último estado: ${reasonLabel(ack.reason)} (${formatRelativeTime(ack.updatedAt, now)})`,
+      label: `Sin señal (${thresholdLabel})`,
+      code: ack.reason ?? 'NO_SIGNAL',
+      detail: `Último estado: ${reasonLabel(ack.reason)} (${formatRelativeTime(lastRef, now)})`,
       tone: 'neutral',
       isStale: true,
     };
@@ -123,7 +157,12 @@ export function classifyAck(ack: StudentAck, now = Date.now()): StatusPresentati
       category: 'platform_off',
       label: reasonLabel(ack.reason),
       code: ack.reason,
-      detail: 'La protección del dispositivo no puede aplicarse',
+      detail:
+        ack.reason === 'PROTECTION_DISABLED'
+          ? 'Protección adicional (Device Admin) o servicio desactivado por el alumno'
+          : ack.reason === 'ACCESSIBILITY_OFF'
+            ? 'Servicio de accesibilidad apagado; no puede aplicarse la pausa'
+            : 'Permiso de plataforma revocado; revisar ajustes del teléfono',
       tone: 'warning',
       isStale: false,
     };

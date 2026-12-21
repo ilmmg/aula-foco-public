@@ -489,6 +489,70 @@
       justify-content: space-between;
       gap: 8px;
     }
+    .switch-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 48px;
+      height: 28px;
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background: #cbd5e1;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+      padding: 0;
+      flex-shrink: 0;
+    }
+    .switch-btn[aria-checked="true"] { background: #047857; }
+    .switch-thumb {
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+      transform: translateX(2px);
+      transition: transform 0.15s ease;
+    }
+    .switch-btn[aria-checked="true"] .switch-thumb { transform: translateX(22px); }
+    .auth-bar {
+      background: #ffffff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 1px 2px rgba(4, 32, 82, 0.04);
+    }
+    .auth-bar-head {
+      width: 100%;
+      padding: 12px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      text-align: left;
+      font: inherit;
+    }
+    .auth-bar-body {
+      padding: 14px 18px 18px;
+      border-top: 1px solid var(--line);
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .hash-pill {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: #f1f5f9;
+      font-size: 11px;
+      color: #334155;
+    }
+    tr.row-offline { background: rgba(248, 250, 252, 0.9); }
+    tr.row-broken { background: rgba(255, 241, 242, 0.78); }
   </style>
 </head>
 <body>
@@ -581,22 +645,35 @@
             { id: 'sK9p_xL2aQw4rT8nM1vB6yH', alias: 'Sofía Martínez', enrolled: true },
             { id: 'sR4w_bN7cVj1dF5gH9kL2zP', alias: 'Mateo Gómez', enrolled: true },
             { id: 'sT8q_mX3eUc6iP0oA4sD7fG', alias: 'Valentina Ruiz', enrolled: true },
+            { id: 'sM5c_qA9zW2xE4rT6yU8iO0', alias: 'Camila Torres', enrolled: true },
             { id: 'sW2n_kJ5hGr8tY1uI3oP6aS', alias: 'Lucas Fernández', enrolled: false },
           ],
           selectedStudent: 'sY3M_dmjdvIcfcDkr2cbSlg',
           qrVisible: true,
+          adminMode: 'dev_open', // 'dev_open' | 'master' | 'admin_key'
+          adminPanelOpen: false,
+          auditTampered: false,
           tutorState: 'granted', // 'none' | 'granted' | 'revoked'
           tutorSeq: 1,
           tutorPreset: 'now',
+          deviceAdminOptIn: false,
           teacherLock: true,
           duration: 80,
           lockedUntil: Date.now() + 80 * 60000,
           teacherFilter: 'all',
           airplane: false,
-          platformFault: 'none',
+          platformFault: 'none', // 'none' | 'ACCESSIBILITY_OFF' | 'PROTECTION_DISABLED'
           msg: null,
         };
       }
+
+      const AUDIT_SAMPLE = [
+        { seq: 5, action: 'teacher.register', actor: 'admin:admin-escuela', target: 'aula-101/docente-carlos', when: 'hoy 08:42', hash: '9c4e1b8a2f70d315a8e2c11f4d990b10' },
+        { seq: 4, action: 'classroom.add_student', actor: 'admin:admin-escuela', target: 'aula-101/sY3M_dmjdv…', when: 'hoy 08:40', hash: '71a20e4d88c3b910f2a773c4b1e8f204' },
+        { seq: 3, action: 'guardian.register', actor: 'master:token', target: 'sY3M_dmjdv…/tutor-mama', when: 'hoy 08:38', hash: 'a8f31c902b1144d7e0c5589a31127d62' },
+        { seq: 2, action: 'student.issue_qr', actor: 'dev_open:local', target: 'sY3M_dmjdv…', when: 'hoy 08:35', hash: '3d9910e5c6b2a47f8102d3e9f4401c88' },
+        { seq: 1, action: 'student.create', actor: 'dev_open:local', target: 'sY3M_dmjdv…', when: 'hoy 08:35', hash: '0f6b72a1c9d3e804f112b3c4d5e6f708' },
+      ];
 
       let state = initialState();
 
@@ -623,16 +700,19 @@
       function teacherRows() {
         const d = simDecision();
         const until = state.lockedUntil ? formatTime(state.lockedUntil) : '—';
+        const isFault = d.reason === 'ACCESSIBILITY_OFF' || d.reason === 'PROTECTION_DISABLED';
         return [
           {
             id: state.students[0].id,
             alias: state.students[0].alias,
-            cat: d.locked ? 'locked' : d.reason === 'REVOKED_BY_GUARDIAN' ? 'revoked' : d.reason === 'ACCESSIBILITY_OFF' ? 'platform_off' : 'free',
-            badgeClass: d.locked ? 'b-danger' : d.reason === 'REVOKED_BY_GUARDIAN' ? 'b-purple' : d.reason === 'ACCESSIBILITY_OFF' ? 'b-warning' : 'b-success',
-            label: d.locked ? 'BLOQUEADO' : d.reason === 'REVOKED_BY_GUARDIAN' ? 'Revocado por tutor' : d.reason === 'ACCESSIBILITY_OFF' ? 'Accesibilidad desactivada' : 'Libre',
+            cat: d.locked ? 'locked' : d.reason === 'REVOKED_BY_GUARDIAN' ? 'revoked' : isFault ? 'platform_off' : 'free',
+            badgeClass: d.locked ? 'b-danger' : d.reason === 'REVOKED_BY_GUARDIAN' ? 'b-purple' : isFault ? 'b-warning' : 'b-success',
+            label: d.locked ? 'BLOQUEADO' : d.reason === 'REVOKED_BY_GUARDIAN' ? 'Revocado por tutor' : d.reason === 'PROTECTION_DISABLED' ? 'Protección desactivada' : d.reason === 'ACCESSIBILITY_OFF' ? 'Accesibilidad desactivada' : 'Libre',
             code: d.reason,
-            detail: d.locked ? 'Libera automáticamente a las ' + until : d.reason === 'REVOKED_BY_GUARDIAN' ? 'Oposición expresa vigente; no se puede bloquear' : d.reason === 'ACCESSIBILITY_OFF' ? 'La protección del dispositivo no puede aplicarse' : 'Sin orden de bloqueo activa',
+            detail: d.locked ? 'Libera automáticamente a las ' + until : d.reason === 'REVOKED_BY_GUARDIAN' ? 'Oposición expresa vigente; no se puede bloquear' : d.reason === 'PROTECTION_DISABLED' ? 'Protección adicional (Device Admin) o servicio desactivado por el alumno' : d.reason === 'ACCESSIBILITY_OFF' ? 'Servicio de accesibilidad apagado; no puede aplicarse la pausa' : 'Sin orden de bloqueo activa',
             lastAck: 'hace 8 s',
+            conn: state.airplane ? '○ Desconectado' : '● En línea',
+            connColor: state.airplane ? '#64748b' : '#047857',
             clock: 'Sincronizado',
           },
           {
@@ -644,6 +724,8 @@
             code: state.teacherLock ? 'LOCKED' : 'NO_SESSION',
             detail: state.teacherLock ? 'Libera automáticamente a las ' + until : 'Sin orden de bloqueo activa',
             lastAck: 'hace 14 s',
+            conn: '● En línea',
+            connColor: '#047857',
             clock: 'Sincronizado',
           },
           {
@@ -651,10 +733,13 @@
             alias: state.students[2].alias,
             cat: 'platform_off',
             badgeClass: 'b-warning',
-            label: 'Accesibilidad desactivada',
-            code: 'ACCESSIBILITY_OFF',
-            detail: 'La protección del dispositivo no puede aplicarse',
+            label: 'Protección desactivada',
+            code: 'PROTECTION_DISABLED',
+            detail: 'Protección adicional (Device Admin) o servicio desactivado por el alumno',
+            hint: 'Ayuda: pedile al alumno revisar Protección adicional / Accesibilidad en Ajustes de Android.',
             lastAck: 'hace 22 s',
+            conn: '● En línea',
+            connColor: '#047857',
             clock: 'Sincronizado',
           },
           {
@@ -666,6 +751,8 @@
             code: 'REVOKED_BY_GUARDIAN',
             detail: 'Oposición expresa vigente; no se puede bloquear',
             lastAck: 'hace 19 s',
+            conn: '● En línea',
+            connColor: '#047857',
             clock: 'Sincronizado',
           },
           {
@@ -673,10 +760,25 @@
             alias: state.students[4].alias,
             cat: 'offline',
             badgeClass: 'b-neutral',
-            label: 'Sin conexión',
+            label: 'Sin señal (> 2 min)',
+            code: 'NO_SIGNAL',
+            detail: 'Último estado: BLOQUEADO (hace 3 min) · heartbeat vencido en servidor',
+            lastAck: 'hace 3 min',
+            conn: '○ Desconectado',
+            connColor: '#64748b',
+            clock: 'Cota inferior',
+          },
+          {
+            id: state.students[5].id,
+            alias: state.students[5].alias,
+            cat: 'offline',
+            badgeClass: 'b-neutral',
+            label: 'Sin teléfono',
             code: 'UNENROLLED',
             detail: 'Todavía no se escaneó el QR presencial',
-            lastAck: 'Sin acuse',
+            lastAck: 'Sin señal',
+            conn: '',
+            connColor: '#64748b',
             clock: '—',
           },
         ];
@@ -684,6 +786,16 @@
 
       function renderAdmin() {
         const sel = state.students.find((s) => s.id === state.selectedStudent) || state.students[0];
+        const modeBadge = state.adminMode === 'master'
+          ? '<span class="badge b-navy">● Token maestro activo</span>'
+          : state.adminMode === 'admin_key'
+            ? '<span class="badge b-success">● Admin: admin-escuela</span>'
+            : '<span class="badge b-neutral">● Modo dev abierto</span>';
+
+        const auditBadge = state.auditTampered
+          ? '<span class="badge b-danger">⚠ Cadena comprometida · #3</span>'
+          : '<span class="badge b-success">✓ Cadena íntegra · 5 eventos</span>';
+
         return '<div class="stack">' +
           '<div class="card row-between">' +
             '<div>' +
@@ -699,10 +811,41 @@
             '</div>' +
           '</div>' +
           '<ol class="stepper">' +
-            '<li class="step-item done"><span class="step-circle">✓</span><div><strong>Dar de alta alumno y QR</strong><div class="help">5 en el padrón</div></div></li>' +
+            '<li class="step-item done"><span class="step-circle">✓</span><div><strong>Dar de alta alumno y QR</strong><div class="help">6 en el padrón</div></div></li>' +
             '<li class="step-item done"><span class="step-circle">✓</span><div><strong>Asignar a un aula</strong><div class="help">Padrón firmado v2</div></div></li>' +
             '<li class="step-item active"><span class="step-circle">3</span><div><strong>Seguir con Tutor y Docente</strong><div class="help">Firmar consentimiento y probar bloqueo</div></div></li>' +
           '</ol>' +
+          '<div class="auth-bar">' +
+            '<div style="display:flex; align-items:center; justify-content:space-between; padding-right:12px;">' +
+              '<button id="btn-toggle-auth" type="button" class="auth-bar-head" style="flex:1;" aria-expanded="' + state.adminPanelOpen + '">' +
+                '<span style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">' +
+                  '<strong style="font-size:13px; color:var(--navy-900);">Acceso de administración</strong>' +
+                  modeBadge +
+                '</span>' +
+                '<span style="font-size:12px; color:#64748b;">' + (state.adminPanelOpen ? 'Ocultar ▲' : 'Mostrar ▼') + '</span>' +
+              '</button>' +
+              (state.adminMode !== 'dev_open' ? '<button id="btn-auth-logout" type="button" class="btn btn-outline btn-sm">Cerrar sesión</button>' : '') +
+            '</div>' +
+            (state.adminPanelOpen
+              ? '<div class="auth-bar-body">' +
+                  '<p class="help" style="margin:0;">En modo <code class="mono">--dev</code> sin <code class="mono">AF_ADMIN_TOKEN</code> las rutas siguen abiertas. Ante <code class="mono">401/403</code>, este panel se abre automáticamente y ofrece dos opciones:</p>' +
+                  '<div class="grid-2">' +
+                    '<div class="card stack" style="padding:14px; gap:10px;">' +
+                      '<strong style="font-size:13px; color:var(--navy-900);">Opción A · Token maestro (AF_ADMIN_TOKEN)</strong>' +
+                      '<input class="field-input" type="password" value="••••••••••••" readonly aria-label="Token maestro de ejemplo" />' +
+                      '<p class="help" style="margin:0;">Se guarda solo en <code class="mono">sessionStorage</code>. Nunca se muestra en claro ni en logs.</p>' +
+                      '<button id="btn-auth-master" type="button" class="btn btn-navy btn-sm">Simular token maestro activo</button>' +
+                    '</div>' +
+                    '<div class="card stack" style="padding:14px; gap:10px;">' +
+                      '<strong style="font-size:13px; color:var(--navy-900);">Opción B · Clave local ES256</strong>' +
+                      '<input class="field-input mono" style="font-size:12px;" value="admin-escuela" readonly aria-label="ID de administrador escolar" />' +
+                      '<p class="help" style="margin:0;">Desafío firmado con <code class="mono">role: \'admin\'</code>, <code class="mono">scopeId: escuela-demo</code>.</p>' +
+                      '<button id="btn-auth-key" type="button" class="btn btn-success btn-sm">Simular sesión Admin ES256</button>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>'
+              : '') +
+          '</div>' +
           '<div class="admin-grid">' +
             '<div class="card stack">' +
               '<div><h3 class="h3">Alta y enrolamiento presencial</h3><p class="help">El legajo se envía una sola vez para generar el seudónimo HMAC y se descarta.</p></div>' +
@@ -724,7 +867,7 @@
                 '<h3 class="h3">Aulas escolares</h3>' +
                 '<div class="list-row" style="background:#ffffff;">' +
                   '<div><strong style="font-size:14px; color:var(--navy-900);">5to Grado A</strong> <span class="badge b-neutral">v2</span><div class="mono help">aula-101</div></div>' +
-                  '<span class="badge b-success">5 alumnos</span>' +
+                  '<span class="badge b-success">6 alumnos</span>' +
                 '</div>' +
                 '<div class="list-row" style="background:#ffffff;">' +
                   '<div><strong style="font-size:14px; color:var(--navy-900);">6to Grado A</strong> <span class="badge b-neutral">v1</span><div class="mono help">aula-201</div></div>' +
@@ -736,6 +879,41 @@
                 '<p style="margin:0; font-size:12px; color:#dce6f5;">Registrá la clave P-256 del tutor y firmá la ventana horaria autorizada (Llave 1).</p>' +
                 '<button class="btn btn-accent btn-sm" type="button" data-go="tutor">Ir al Panel del Tutor →</button>' +
               '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="card stack">' +
+            '<div class="row-between">' +
+              '<div>' +
+                '<h3 class="h3">Auditoría encadenada</h3>' +
+                '<p class="help">Registro append-only con hash SHA-256 encadenado (<code class="mono">GET /api/schools/:schoolId/audit?limit=30</code>).</p>' +
+              '</div>' +
+              '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">' +
+                auditBadge +
+                '<button id="btn-toggle-tamper" type="button" class="btn btn-outline btn-sm">' + (state.auditTampered ? 'Restaurar integridad' : 'Simular alteración') + '</button>' +
+              '</div>' +
+            '</div>' +
+            (state.auditTampered
+              ? '<div class="alert alert-danger"><strong>Alerta de integridad:</strong> se detectó una inconsistencia en el encadenamiento de hashes a partir del evento <strong class="mono">#3</strong>.</div>'
+              : '') +
+            '<div class="desktop-table"><table><thead><tr><th>#</th><th>Acción</th><th>Actor</th><th>Objetivo</th><th>Fecha y hora</th><th>Hash</th></tr></thead><tbody>' +
+              AUDIT_SAMPLE.map((e) => {
+                const broken = state.auditTampered && e.seq === 3;
+                return '<tr class="' + (broken ? 'row-broken' : '') + '">' +
+                  '<td class="mono tabular">#' + e.seq + '</td>' +
+                  '<td class="mono" style="font-weight:700; color:var(--navy-900);">' + esc(e.action) + '</td>' +
+                  '<td><span class="hash-pill mono">' + esc(e.actor) + '</span></td>' +
+                  '<td class="mono" style="font-size:11px; color:#475569;">' + esc(e.target) + '</td>' +
+                  '<td class="tabular" style="font-size:12px; color:#475569;">' + esc(e.when) + '</td>' +
+                  '<td><span class="hash-pill mono">' + esc(e.hash.slice(0, 12)) + '</span></td>' +
+                '</tr>';
+              }).join('') +
+            '</tbody></table></div>' +
+            '<div class="mobile-cards">' +
+              AUDIT_SAMPLE.map((e) => '<article class="m-card" style="padding:12px;">' +
+                '<div class="row-between"><strong class="mono" style="font-size:12px; color:var(--navy-900);">#' + e.seq + ' · ' + esc(e.action) + '</strong><span style="font-size:11px; color:#64748b;">' + esc(e.when) + '</span></div>' +
+                '<div style="font-size:11px;" class="mono">' + esc(e.actor) + ' → ' + esc(e.target) + '</div>' +
+                '<span class="hash-pill mono">hash: ' + esc(e.hash.slice(0, 12)) + '</span>' +
+              '</article>').join('') +
             '</div>' +
           '</div>' +
         '</div>';
@@ -770,6 +948,19 @@
               '<button id="btn-revoke" type="button" class="btn btn-purple btn-full">Revocar / Oponerme (af-revoke)</button>' +
             '</div>' +
           '</div>' +
+          '<div class="card row-between" style="align-items:center;">' +
+            '<div style="flex:1; min-width:240px;">' +
+              '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">' +
+                '<h3 class="h3">Protección adicional contra desinstalación (Android)</h3>' +
+                '<span class="badge ' + (state.deviceAdminOptIn ? 'b-success' : 'b-neutral') + '">' + (state.deviceAdminOptIn ? '● Opcional · Activada' : '● Opcional · Desactivada') + '</span>' +
+              '</div>' +
+              '<p class="help">Preferencia <strong>voluntaria</strong> y <strong>sin perfil MDM</strong>. Persistida localmente por <code class="mono">(schoolId, studentId)</code>. Si se desactiva en el teléfono, el docente recibe la alerta <code class="mono" style="background:#fffbeb; color:#78350f; border:1px solid #fcd34d; border-radius:4px; padding:1px 5px; font-weight:700;">PROTECTION_DISABLED</code>.</p>' +
+            '</div>' +
+            '<div style="display:flex; align-items:center; gap:10px;">' +
+              '<span style="font-size:12px; font-weight:700; color:#334155;">' + (state.deviceAdminOptIn ? 'Solicitada' : 'No solicitada') + '</span>' +
+              '<button id="btn-devadmin-switch" type="button" role="switch" aria-checked="' + state.deviceAdminOptIn + '" aria-label="Protección adicional contra desinstalación en Android" class="switch-btn"><span class="switch-thumb"></span></button>' +
+            '</div>' +
+          '</div>' +
         '</div>';
       }
 
@@ -783,7 +974,7 @@
           { key: 'free', lbl: 'Libres', val: count('free') },
           { key: 'platform_off', lbl: 'Sin protección', val: count('platform_off') },
           { key: 'revoked', lbl: 'Revocados', val: count('revoked') },
-          { key: 'offline', lbl: 'Sin conexión', val: count('offline') },
+          { key: 'offline', lbl: 'Sin señal', val: count('offline') },
         ];
         return '<div class="stack">' +
           '<div class="card row-between">' +
@@ -791,9 +982,9 @@
               '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">' +
                 '<h2 class="h2">Panel del Docente — Llave 2</h2>' +
                 '<span class="badge b-navy">Control de aula</span>' +
-                (state.teacherLock ? '<span class="badge b-danger">● Sesión activa</span>' : '') +
+                (state.teacherLock ? '<span class="badge b-danger">● Sesión activa en aula</span>' : '') +
               '</div>' +
-              '<p class="help">Docente <strong>docente-carlos</strong> vinculado a <strong>5to Grado A (aula-101)</strong>.</p>' +
+              '<p class="help">Docente <strong>docente-carlos</strong> vinculado a <strong>5to Grado A (aula-101)</strong> · <code class="mono">sessionActive: ' + (state.teacherLock ? 'true' : 'false') + '</code>.</p>' +
             '</div>' +
             '<span class="badge b-success">● Vinculado · v3</span>' +
           '</div>' +
@@ -809,25 +1000,26 @@
             '</div>' +
           '</div>' +
           '<div class="card stack">' +
-            '<div class="row-between"><div><h3 class="h3">Estado en vivo — 5to Grado A</h3><p class="help">Un teléfono enrolado sin acuse por más de 2 min pasa a <strong>Sin conexión</strong>.</p></div><span class="badge b-success">● En vivo · recién</span></div>' +
+            '<div class="row-between"><div><div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;"><h3 class="h3">Estado en vivo — 5to Grado A</h3>' + (state.teacherLock ? '<span class="badge b-danger">● Sesión activa</span>' : '') + '</div><p class="help">Un teléfono enrolado sin latido ni acuse por más de 2 min pasa a <strong>Sin señal (&gt; 2 min)</strong> según el heartbeat del servidor.</p></div><span class="badge b-success">● En vivo · recién</span></div>' +
             '<div class="kpi-grid">' +
               kpis.map((k) => '<button type="button" class="kpi-card' + (state.teacherFilter === k.key ? ' active' : '') + '" data-filter="' + k.key + '"><div class="kpi-val tabular">' + k.val + '</div><div class="kpi-lbl">' + k.lbl + '</div></button>').join('') +
             '</div>' +
-            '<div class="desktop-table"><table><thead><tr><th>Alumno</th><th>Estado actual</th><th>Detalle / Motivo</th><th>Último acuse</th><th>Reloj</th></tr></thead><tbody>' +
-              filtered.map((r) => '<tr class="' + (r.cat === 'locked' ? 'row-locked' : r.cat === 'platform_off' ? 'row-warn' : r.cat === 'revoked' ? 'row-revoked' : '') + '">' +
+            '<div class="desktop-table"><table><thead><tr><th>Alumno</th><th>Estado actual</th><th>Detalle / Motivo</th><th>Última señal / acuse</th><th>Reloj</th></tr></thead><tbody>' +
+              filtered.map((r) => '<tr class="' + (r.cat === 'locked' ? 'row-locked' : r.cat === 'platform_off' ? 'row-warn' : r.cat === 'revoked' ? 'row-revoked' : r.cat === 'offline' ? 'row-offline' : '') + '">' +
                 '<td><strong style="color:var(--navy-900);">' + esc(r.alias) + '</strong><div class="mono" style="font-size:11px; color:#64748b;">' + esc(r.id) + '</div></td>' +
-                '<td><span class="badge ' + r.badgeClass + '">' + esc(r.label) + '</span>' + (r.cat === 'platform_off' ? '<div class="mono" style="font-size:10px; color:#78350f; margin-top:3px;">' + esc(r.code) + '</div>' : '') + '</td>' +
-                '<td style="font-size:12px;">' + esc(r.detail) + '</td>' +
-                '<td class="tabular" style="font-size:12px; color:#475569;">' + esc(r.lastAck) + '</td>' +
+                '<td><span class="badge ' + r.badgeClass + '">' + esc(r.label) + '</span>' + ((r.cat === 'platform_off' || (r.cat === 'offline' && r.code !== 'UNENROLLED')) ? '<div class="mono" style="font-size:10px; font-weight:700; color:' + (r.cat === 'platform_off' ? '#78350f' : '#475569') + '; margin-top:3px;">' + esc(r.code) + '</div>' : '') + '</td>' +
+                '<td style="font-size:12px;">' + esc(r.detail) + (r.hint ? '<div style="font-size:11px; color:#78350f; margin-top:3px;">' + esc(r.hint) + '</div>' : '') + '</td>' +
+                '<td class="tabular" style="font-size:12px; color:#475569;"><div>' + esc(r.lastAck) + '</div>' + (r.conn ? '<div style="font-size:10px; font-weight:700; color:' + r.connColor + '; margin-top:2px;">' + esc(r.conn) + '</div>' : '') + '</td>' +
                 '<td style="font-size:12px; color:#475569;">' + esc(r.clock) + '</td>' +
               '</tr>').join('') +
             '</tbody></table></div>' +
             '<div class="mobile-cards">' +
               filtered.map((r) => '<article class="m-card">' +
                 '<div><strong style="color:var(--navy-900); font-size:14px;">' + esc(r.alias) + '</strong><div class="mono" style="font-size:11px; color:#64748b; word-break:break-all;">' + esc(r.id) + '</div></div>' +
-                '<div><span class="badge ' + r.badgeClass + '">' + esc(r.label) + '</span></div>' +
+                '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><span class="badge ' + r.badgeClass + '">' + esc(r.label) + '</span>' + ((r.cat === 'platform_off' || (r.cat === 'offline' && r.code !== 'UNENROLLED')) ? '<span class="hash-pill mono" style="font-size:10px; font-weight:700;">' + esc(r.code) + '</span>' : '') + '</div>' +
                 '<div style="font-size:12px; color:#334155;">' + esc(r.detail) + '</div>' +
-                '<div class="row-between" style="font-size:11px; color:#64748b; border-top:1px solid #f1f5f9; padding-top:8px;"><span>Acuse: ' + esc(r.lastAck) + '</span><span>Reloj: ' + esc(r.clock) + '</span></div>' +
+                (r.hint ? '<div style="font-size:11px; color:#78350f; background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; padding:6px 8px;">' + esc(r.hint) + '</div>' : '') +
+                '<div class="row-between" style="font-size:11px; color:#64748b; border-top:1px solid #f1f5f9; padding-top:8px;"><span>Señal: ' + esc(r.lastAck) + (r.conn ? ' · ' + esc(r.conn.replace(/[●○]\s*/, '')) : '') + '</span><span>Reloj: ' + esc(r.clock) + '</span></div>' +
               '</article>').join('') +
             '</div>' +
           '</div>' +
@@ -878,6 +1070,7 @@
             '<div style="display:flex; gap:8px; flex-wrap:wrap;">' +
               '<button id="btn-air" type="button" class="btn ' + (state.airplane ? 'btn-accent' : 'btn-outline') + ' btn-sm">' + (state.airplane ? 'Modo avión activo' : 'Modo avión') + '</button>' +
               '<button id="btn-acc" type="button" class="btn ' + (state.platformFault === 'ACCESSIBILITY_OFF' ? 'btn-accent' : 'btn-outline') + ' btn-sm">ACCESSIBILITY_OFF</button>' +
+              '<button id="btn-prot" type="button" class="btn ' + (state.platformFault === 'PROTECTION_DISABLED' ? 'btn-accent' : 'btn-outline') + ' btn-sm">PROTECTION_DISABLED</button>' +
             '</div>' +
           '</div>' +
           '<div class="sim-grid">' +
@@ -905,6 +1098,18 @@
 
         document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { state.tab = b.getAttribute('data-go'); state.msg = null; render(); }));
         document.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => { state.teacherFilter = b.getAttribute('data-filter'); render(); }));
+        const authT = document.getElementById('btn-toggle-auth');
+        if (authT) authT.addEventListener('click', () => { state.adminPanelOpen = !state.adminPanelOpen; render(); });
+        const authM = document.getElementById('btn-auth-master');
+        if (authM) authM.addEventListener('click', () => { state.adminMode = 'master'; render(); });
+        const authK = document.getElementById('btn-auth-key');
+        if (authK) authK.addEventListener('click', () => { state.adminMode = 'admin_key'; render(); });
+        const authOut = document.getElementById('btn-auth-logout');
+        if (authOut) authOut.addEventListener('click', () => { state.adminMode = 'dev_open'; render(); });
+        const tmp = document.getElementById('btn-toggle-tamper');
+        if (tmp) tmp.addEventListener('click', () => { state.auditTampered = !state.auditTampered; render(); });
+        const sw = document.getElementById('btn-devadmin-switch');
+        if (sw) sw.addEventListener('click', () => { state.deviceAdminOptIn = !state.deviceAdminOptIn; render(); });
         const g = document.getElementById('btn-grant');
         if (g) g.addEventListener('click', () => { state.tutorSeq++; state.tutorState = 'granted'; state.msg = { cls: 'alert-success', text: 'Autorización firmada (seq ' + state.tutorSeq + '). Activa en este momento.' }; render(); });
         const rv = document.getElementById('btn-revoke');
@@ -917,6 +1122,8 @@
         if (air) air.addEventListener('click', () => { state.airplane = !state.airplane; render(); });
         const acc = document.getElementById('btn-acc');
         if (acc) acc.addEventListener('click', () => { state.platformFault = state.platformFault === 'ACCESSIBILITY_OFF' ? 'none' : 'ACCESSIBILITY_OFF'; render(); });
+        const prot = document.getElementById('btn-prot');
+        if (prot) prot.addEventListener('click', () => { state.platformFault = state.platformFault === 'PROTECTION_DISABLED' ? 'none' : 'PROTECTION_DISABLED'; render(); });
         const fix = document.getElementById('btn-fix-fault');
         if (fix) fix.addEventListener('click', () => { state.platformFault = 'none'; render(); });
       }

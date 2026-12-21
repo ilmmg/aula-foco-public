@@ -255,9 +255,9 @@
             </div>
           </div>
           <ul class="features">
-            <li><span class="dot orange"></span><span><strong>Enrolamiento QR:</strong> escaneo con cámara y carga manual de payload.</span></li>
-            <li><span class="dot orange"></span><span><strong>Onboarding en 3 pasos:</strong> transparencia, accesibilidad (con guía Android 13+) y batería/notificaciones.</span></li>
-            <li><span class="dot orange"></span><span><strong>Panel principal:</strong> estado local de Kotlin, conexión escolar, calidad del reloj y alertas por revocación.</span></li>
+            <li><span class="dot orange"></span><span><strong>Enrolamiento QR:</strong> escaneo con cámara, carga manual y aviso de HTTP sin cifrar (solo dev).</span></li>
+            <li><span class="dot orange"></span><span><strong>Onboarding en 3 pasos:</strong> transparencia, accesibilidad (Android 13+) y batería/notificaciones + Device Admin opcional.</span></li>
+            <li><span class="dot orange"></span><span><strong>Panel principal:</strong> estado local de Kotlin, conexión escolar, reloj confiable y alertas (<code style="font-size:12px;">PROTECTION_DISABLED</code> / revocación).</span></li>
             <li><span class="dot orange"></span><span><strong>Pausa de clase:</strong> pantalla interna (<code style="font-size:12px;">LockScreen.tsx</code>) y overlay nativo (<code style="font-size:12px;">LockOverlay.kt</code>) con llamada de emergencia.</span></li>
           </ul>
         </div>
@@ -283,9 +283,9 @@
             </div>
           </div>
           <ul class="features">
-            <li><span class="dot emerald"></span><span><strong>Escuela:</strong> alta sin PII, emisión de QR presencial y asignación a aulas.</span></li>
-            <li><span class="dot emerald"></span><span><strong>Tutor:</strong> firma de autorización horaria (<code style="font-size:12px;">af-grant</code>) y revocación/oposición expresa.</span></li>
-            <li><span class="dot emerald"></span><span><strong>Docente:</strong> bloqueo/desbloqueo de aula y monitor en vivo de acuses.</span></li>
+            <li><span class="dot emerald"></span><span><strong>Escuela:</strong> alta sin PII, QR presencial, acceso de administración y auditoría encadenada.</span></li>
+            <li><span class="dot emerald"></span><span><strong>Tutor:</strong> firma de autorización horaria (<code style="font-size:12px;">af-grant</code>), revocación y protección opcional Android.</span></li>
+            <li><span class="dot emerald"></span><span><strong>Docente:</strong> bloqueo/desbloqueo, <code style="font-size:12px;">sessionActive</code>, <code style="font-size:12px;">Sin señal (&gt; 2 min)</code> y <code style="font-size:12px;">PROTECTION_DISABLED</code>.</span></li>
             <li><span class="dot emerald"></span><span><strong>Simulador Alumno:</strong> teléfono virtual sincronizado con las dos llaves y modo avión offline.</span></li>
           </ul>
         </div>
