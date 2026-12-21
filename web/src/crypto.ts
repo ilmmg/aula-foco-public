@@ -1,4 +1,4 @@
-// Criptografía ES256 en el navegador compatible 100% con @aulafoco/core
+// Criptografía ES256 en el navegador compatible 100 % con @aulafoco/core
 
 export interface EcPublicJwk {
   readonly kty: 'EC';
@@ -6,6 +6,14 @@ export interface EcPublicJwk {
   readonly x: string;
   readonly y: string;
 }
+
+export interface StoredKeyInfo {
+  readonly keyPair: CryptoKeyPair;
+  readonly publicJwk: EcPublicJwk;
+  readonly kid: string;
+}
+
+export type KeyRole = 'guardian' | 'teacher' | 'device';
 
 export function base64urlEncode(buffer: ArrayBuffer | Uint8Array): string {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
@@ -19,7 +27,35 @@ export function base64urlEncode(buffer: ArrayBuffer | Uint8Array): string {
     .replace(/=+$/, '');
 }
 
-export function canonicalJson(value: any): string {
+export function base64urlDecodeBytes(input: string): Uint8Array {
+  const padded = input.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  const binary = atob(padded + '='.repeat(padLen));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export function randomNonce(byteLength = 16): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return base64urlEncode(bytes);
+}
+
+export function randomId(prefix: string): string {
+  const bytes = new Uint8Array(9);
+  crypto.getRandomValues(bytes);
+  return `${prefix}-${base64urlEncode(bytes)}`;
+}
+
+export function sameEcPublicJwk(a: EcPublicJwk | null | undefined, b: EcPublicJwk | null | undefined): boolean {
+  if (!a || !b) return false;
+  return a.kty === b.kty && a.crv === b.crv && a.x === b.x && a.y === b.y;
+}
+
+export function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== 'object') {
     if (typeof value === 'number') {
       if (!Number.isSafeInteger(value)) throw new TypeError('Solo enteros seguros');
@@ -30,10 +66,11 @@ export function canonicalJson(value: any): string {
   if (Array.isArray(value)) {
     return '[' + value.map(canonicalJson).join(',') + ']';
   }
-  const keys = Object.keys(value).sort();
+  const rec = value as Record<string, unknown>;
+  const keys = Object.keys(rec).sort();
   const pairs = keys
-    .filter((k) => value[k] !== undefined)
-    .map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`);
+    .filter((k) => rec[k] !== undefined)
+    .map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`);
   return '{' + pairs.join(',') + '}';
 }
 
@@ -44,11 +81,7 @@ export async function jwkThumbprint(jwk: EcPublicJwk): Promise<string> {
   return base64urlEncode(hash);
 }
 
-export async function generateBrowserKeyPair(): Promise<{
-  keyPair: CryptoKeyPair;
-  publicJwk: EcPublicJwk;
-  kid: string;
-}> {
+export async function generateBrowserKeyPair(): Promise<StoredKeyInfo> {
   const keyPair = await crypto.subtle.generateKey(
     { name: 'ECDSA', namedCurve: 'P-256' },
     true,
@@ -84,18 +117,19 @@ export async function signJwsInBrowser(
   return `${signingInput}.${s}`;
 }
 
-// Almacenamiento local de claves para tutores y docentes
-export async function getOrCreateStoredKey(keyId: string): Promise<{
-  keyPair: CryptoKeyPair;
-  publicJwk: EcPublicJwk;
-  kid: string;
-}> {
-  const privJson = localStorage.getItem(`af_priv_${keyId}`);
-  const pubJson = localStorage.getItem(`af_pub_${keyId}`);
+/**
+ * Almacenamiento local de claves separado por rol para evitar colisiones si un tutor y un docente
+ * comparten el mismo identificador.
+ */
+export async function getOrCreateRoleKey(role: KeyRole, keyId: string): Promise<StoredKeyInfo> {
+  const privKeyName = `af_priv_${role}_${keyId}`;
+  const pubKeyName = `af_pub_${role}_${keyId}`;
+  const privJson = localStorage.getItem(privKeyName);
+  const pubJson = localStorage.getItem(pubKeyName);
 
   if (privJson && pubJson) {
     try {
-      const privJwk = JSON.parse(privJson);
+      const privJwk = JSON.parse(privJson) as JsonWebKey;
       const publicJwk = JSON.parse(pubJson) as EcPublicJwk;
       const privateKey = await crypto.subtle.importKey(
         'jwk',
@@ -120,13 +154,22 @@ export async function getOrCreateStoredKey(keyId: string): Promise<{
 
   const generated = await generateBrowserKeyPair();
   const exportedPriv = await crypto.subtle.exportKey('jwk', generated.keyPair.privateKey);
-  localStorage.setItem(`af_priv_${keyId}`, JSON.stringify(exportedPriv));
-  localStorage.setItem(`af_pub_${keyId}`, JSON.stringify(generated.publicJwk));
+  localStorage.setItem(privKeyName, JSON.stringify(exportedPriv));
+  localStorage.setItem(pubKeyName, JSON.stringify(generated.publicJwk));
   return generated;
+}
+
+/** Mantiene compatibilidad con llamadas directas existentes. */
+export async function getOrCreateStoredKey(keyId: string): Promise<StoredKeyInfo> {
+  return getOrCreateRoleKey('device', keyId);
 }
 
 /** Firma ES256 (r||s, 64 bytes) en base64url de un texto de desafío. WebCrypto ya entrega r||s. */
 export async function signText(privateKey: CryptoKey, text: string): Promise<string> {
-  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: { name: 'SHA-256' } }, privateKey, new TextEncoder().encode(text));
+  const sig = await crypto.subtle.sign(
+    { name: 'ECDSA', hash: { name: 'SHA-256' } },
+    privateKey,
+    new TextEncoder().encode(text),
+  );
   return base64urlEncode(sig);
 }

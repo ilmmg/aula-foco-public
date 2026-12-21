@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="aulafoco_accessibility_label">Aula Foco</string>
+  <string name="aulafoco_accessibility_description">Muestra la pantalla de pausa de clase cuando el docente lo ordena dentro del horario que autorizó el tutor. Solo ve qué app está al frente; nunca lee lo que hay en la pantalla.</string>
+  <string name="aulafoco_channel_name">Protección de Aula Foco</string>
+  <string name="aulafoco_notification_title">Aula Foco activo</string>
+  <string name="aulafoco_notification_text">Aplica las pausas de clase autorizadas por tu tutor.</string>
+
+  <string name="aulafoco_lock_emblem_desc">Emblema de Aula Foco</string>
+  <string name="aulafoco_lock_badge">PAUSA DE CLASE</string>
+  <string name="aulafoco_lock_title">Teléfono en pausa</string>
+  <string name="aulafoco_lock_body">Tu docente pausó el teléfono durante la clase, dentro del horario que autorizó tu tutor. Volverá a estar libre solo.</string>
+  <string name="aulafoco_lock_until_label">DISPONIBLE NUEVAMENTE</string>
+  <string name="aulafoco_lock_until_time">Hasta las %1$s</string>
+  <string name="aulafoco_lock_remaining">Quedan %1$s</string>
+  <string name="aulafoco_lock_finishing">Finalizando pausa…</string>
+  <string name="aulafoco_lock_btn_emergency">Llamada de emergencia</string>
+  <string name="aulafoco_lock_btn_emergency_desc">Llamada de emergencia, abre el marcador con el 911</string>
+  <string name="aulafoco_lock_btn_dialer">Llamar (marcador)</string>
+  <string name="aulafoco_lock_btn_dialer_desc">Abrir el marcador telefónico</string>
+  <string name="aulafoco_lock_calls_note">Llamar siempre funciona durante la pausa.</string>
+  <string name="aulafoco_lock_privacy_note">Aula Foco no ve tus mensajes, fotos ni pantalla.</string>
+</resources>

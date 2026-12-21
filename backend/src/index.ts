@@ -21,11 +21,18 @@ if (secrets.dev) {
   console.warn('[Aula Foco Backend] MODO DESARROLLO: claves fijas y públicas. No usar con datos reales.');
 }
 
+const rawPort = process.env.PORT ?? '3000';
+const port = Number(rawPort);
+if (!Number.isInteger(port) || port < 0 || port > 65535) {
+  console.error(`[Aula Foco Backend] No arranca: PORT inválido (${rawPort}). Debe ser un entero entre 0 y 65535.`);
+  process.exit(1);
+}
+
 const corsOrigins = (process.env.AF_CORS_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean);
 const running = await startServer({
   secrets,
   dbPath: resolve(process.env.DB_PATH ?? './data/aulafoco.db'),
-  port: Number(process.env.PORT ?? 3000),
+  port,
   corsOrigins: corsOrigins.length > 0 ? corsOrigins : dev ? ['http://localhost:5173'] : [],
 });
 

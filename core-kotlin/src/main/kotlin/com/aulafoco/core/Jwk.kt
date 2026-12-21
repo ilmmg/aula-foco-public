@@ -3,25 +3,28 @@
 package com.aulafoco.core
 
 import java.math.BigInteger
-import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.PublicKey
-import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECFieldFp
 import java.security.spec.ECParameterSpec
 import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
+import java.security.spec.EllipticCurve
 
 object Jwk {
     private val P = BigInteger("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff", 16)
     private val B = BigInteger("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b", 16)
     private val THREE = BigInteger.valueOf(3)
 
+    // Parámetros de P-256 (SEC 2, secp256r1) como constantes: AlgorithmParameters("EC") no está
+    // garantizado en todas las versiones de Android.
     private val params: ECParameterSpec by lazy {
-        AlgorithmParameters.getInstance("EC").run {
-            init(ECGenParameterSpec("secp256r1"))
-            getParameterSpec(ECParameterSpec::class.java)
-        }
+        val a = P.subtract(THREE)
+        val gx = BigInteger("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296", 16)
+        val gy = BigInteger("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5", 16)
+        val n = BigInteger("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", 16)
+        ECParameterSpec(EllipticCurve(ECFieldFp(P), a, B), ECPoint(gx, gy), n, 1)
     }
 
     /**

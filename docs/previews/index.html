@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Aula Foco — Vistas previas de interfaces</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23011F54'/%3E%3Cpath d='M32 14L10 25l22 11 22-11L32 14z' fill='%23ffffff'/%3E%3Cpath d='M18 32v9c0 3 6.3 6 14 6s14-3 14-6v-9l-14 7-14-7z' fill='%23F67102'/%3E%3C/svg%3E" />
   <style>
     * { box-sizing: border-box; }
     body {
@@ -35,22 +36,33 @@
       gap: 14px;
     }
     .logo-box {
-      width: 48px;
-      height: 48px;
+      width: 52px;
+      height: 52px;
       border-radius: 14px;
-      background-color: #4f46e5;
-      color: #ffffff;
+      background-color: #ffffff;
+      border: 1px solid #e2e8f0;
+      padding: 4px;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 8px 20px -6px rgba(79, 70, 229, 0.45);
+      box-shadow: 0 8px 20px -8px rgba(1, 31, 84, 0.25);
       flex-shrink: 0;
+      overflow: hidden;
+    }
+    .logo-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
     }
     h1 {
       margin: 0;
       font-size: 24px;
       font-weight: 700;
-      color: #0f172a;
+      color: #042052;
+    }
+    h1 .accent {
+      color: #ea580c;
     }
     .subtitle {
       margin: 4px 0 0;
@@ -65,8 +77,9 @@
       border-radius: 999px;
       font-size: 12px;
       font-weight: 600;
-      background-color: #e0e7ff;
-      color: #4338ca;
+      background-color: #fff7ed;
+      color: #c2410c;
+      border: 1px solid #fed7aa;
     }
     .grid {
       display: grid;
@@ -83,13 +96,13 @@
       flex-direction: column;
       justify-content: space-between;
       gap: 18px;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      box-shadow: 0 1px 3px rgba(1, 31, 84, 0.04);
       transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
     }
     .card:hover {
       transform: translateY(-2px);
-      box-shadow: 0 12px 24px -10px rgba(15, 23, 42, 0.12);
-      border-color: #c7d2fe;
+      box-shadow: 0 12px 24px -10px rgba(1, 31, 84, 0.14);
+      border-color: #cbd5e1;
     }
     .card-top {
       display: flex;
@@ -105,13 +118,13 @@
       justify-content: center;
       flex-shrink: 0;
     }
-    .card-icon.indigo { background-color: #eef2ff; color: #4f46e5; }
+    .card-icon.navy { background-color: #eff3fa; color: #011F54; }
     .card-icon.emerald { background-color: #ecfdf5; color: #059669; }
     .card h2 {
       margin: 0 0 6px;
       font-size: 18px;
       font-weight: 700;
-      color: #0f172a;
+      color: #042052;
     }
     .card p {
       margin: 0;
@@ -140,7 +153,7 @@
       margin-top: 7px;
       flex-shrink: 0;
     }
-    .dot.indigo { background-color: #4f46e5; }
+    .dot.orange { background-color: #F67102; }
     .dot.emerald { background-color: #059669; }
     .btn {
       display: inline-flex;
@@ -154,11 +167,11 @@
       border-radius: 12px;
       transition: background-color 0.15s ease;
     }
-    .btn-indigo {
-      background-color: #4f46e5;
+    .btn-navy {
+      background-color: #011F54;
       color: #ffffff;
     }
-    .btn-indigo:hover { background-color: #4338ca; }
+    .btn-navy:hover { background-color: #0a2f6e; }
     .btn-emerald {
       background-color: #059669;
       color: #ffffff;
@@ -174,7 +187,7 @@
       margin: 0 0 8px;
       font-size: 15px;
       font-weight: 700;
-      color: #0f172a;
+      color: #042052;
     }
     .protocol-box p {
       margin: 0 0 14px;
@@ -201,8 +214,8 @@
       margin-bottom: 4px;
     }
     .key-pill.k1 strong { color: #059669; }
-    .key-pill.k2 strong { color: #2563eb; }
-    .key-pill.k3 strong { color: #4f46e5; }
+    .key-pill.k2 strong { color: #042052; }
+    .key-pill.k3 strong { color: #ea580c; }
     footer {
       margin-top: 28px;
       text-align: center;
@@ -215,13 +228,11 @@
   <div class="container">
     <header class="header">
       <div class="brand">
-        <div class="logo-box" aria-hidden="true">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-          </svg>
+        <div class="logo-box">
+          <img src="../assets/logo.webp" alt="" />
         </div>
         <div>
-          <h1>Aula Foco — Vistas previas de interfaces</h1>
+          <h1>Aula <span class="accent">Foco</span> — Vistas previas de interfaces</h1>
           <p class="subtitle">Prototipos estáticos interactivos generados desde el código real del proyecto (sin necesidad de levantar backend)</p>
         </div>
       </div>
@@ -232,7 +243,7 @@
       <article class="card">
         <div style="display: flex; flex-direction: column; gap: 16px;">
           <div class="card-top">
-            <div class="card-icon indigo" aria-hidden="true">
+            <div class="card-icon navy" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="5" y="2" width="14" height="20" rx="2" ry="2"/>
                 <line x1="12" y1="18" x2="12.01" y2="18"/>
@@ -244,13 +255,13 @@
             </div>
           </div>
           <ul class="features">
-            <li><span class="dot indigo"></span><span><strong>Enrolamiento QR:</strong> escaneo con cámara y carga manual de payload.</span></li>
-            <li><span class="dot indigo"></span><span><strong>Onboarding en 3 pasos:</strong> transparencia, accesibilidad (con guía Android 13+) y batería/notificaciones.</span></li>
-            <li><span class="dot indigo"></span><span><strong>Panel principal:</strong> estado local de Kotlin, calidad del reloj y alertas por revocación.</span></li>
-            <li><span class="dot indigo"></span><span><strong>Pausa de clase:</strong> pantalla interna (<code style="font-size:12px;">LockScreen.tsx</code>) y overlay nativo (<code style="font-size:12px;">LockOverlay.kt</code>) con llamada de emergencia.</span></li>
+            <li><span class="dot orange"></span><span><strong>Enrolamiento QR:</strong> escaneo con cámara y carga manual de payload.</span></li>
+            <li><span class="dot orange"></span><span><strong>Onboarding en 3 pasos:</strong> transparencia, accesibilidad (con guía Android 13+) y batería/notificaciones.</span></li>
+            <li><span class="dot orange"></span><span><strong>Panel principal:</strong> estado local de Kotlin, conexión escolar, calidad del reloj y alertas por revocación.</span></li>
+            <li><span class="dot orange"></span><span><strong>Pausa de clase:</strong> pantalla interna (<code style="font-size:12px;">LockScreen.tsx</code>) y overlay nativo (<code style="font-size:12px;">LockOverlay.kt</code>) con llamada de emergencia.</span></li>
           </ul>
         </div>
-        <a class="btn btn-indigo" href="./apk-alumno.html">
+        <a class="btn btn-navy" href="./apk-alumno.html">
           <span>Abrir vista previa del APK</span>
           <span aria-hidden="true">→</span>
         </a>

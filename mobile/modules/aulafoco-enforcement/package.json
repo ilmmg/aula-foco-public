@@ -1,0 +1,7 @@
+{
+  "name": "aulafoco-enforcement",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Módulo nativo de Aula Foco: aplica en Android las decisiones del núcleo (core-kotlin)."
+}

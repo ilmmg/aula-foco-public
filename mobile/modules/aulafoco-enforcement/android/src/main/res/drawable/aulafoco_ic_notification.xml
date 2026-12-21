@@ -1,0 +1,28 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="24dp"
+  android:height="24dp"
+  android:viewportWidth="24"
+  android:viewportHeight="24">
+  <!-- Birrete -->
+  <path
+    android:fillColor="#FFFFFF"
+    android:pathData="M12,2.4L3.2,6.4L12,10.2L20.8,6.4L12,2.4Z" />
+  <path
+    android:fillColor="#FFFFFF"
+    android:pathData="M7.3,8.8L12,10.8L16.7,8.8V11.3C14.7,10.3 9.3,10.3 7.3,11.3V8.8Z" />
+  <!-- Borla -->
+  <path
+    android:fillColor="#FFFFFF"
+    android:pathData="M19.4,7.1H20.4V10.6H19.4V7.1ZM19.9,10.3C20.5,10.3 21,10.8 21,11.4L21.3,13H18.5L18.8,11.4C18.8,10.8 19.3,10.3 19.9,10.3Z" />
+  <!-- Tres rayos de foco -->
+  <path
+    android:strokeColor="#FFFFFF"
+    android:strokeWidth="1.5"
+    android:strokeLineCap="round"
+    android:fillColor="#00000000"
+    android:pathData="M12,12.2V14.7M8.9,13.1L10.3,14.9M15.1,13.1L13.7,14.9" />
+  <!-- Libro abierto -->
+  <path
+    android:fillColor="#FFFFFF"
+    android:pathData="M2.2,16.4C4.9,15.6 8.3,16.3 11.4,18.7L12,19.3L12.6,18.7C15.7,16.3 19.1,15.6 21.8,16.4L22.6,19.8C18.7,18.7 15,19.6 12,21.8C9,19.6 5.3,18.7 1.4,19.8L2.2,16.4Z" />
+</vector>

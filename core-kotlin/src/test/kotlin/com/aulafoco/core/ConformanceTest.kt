@@ -129,6 +129,12 @@ class ConformanceTest {
                 val have = got?.let { CanonicalJson.canonicalize(it) }
                 if (want != have) failures.add("$where: esperado $want, obtenido $have")
             }
+            // El estado persistido (StateCodec) debe volver idéntico: mismo digest y mismos bytes.
+            val bytes = StateCodec.encodeBytes(state)
+            val restored = StateCodec.decodeBytes(bytes)
+            if (restored == null || !restored.copy().equals(state) || !StateCodec.encodeBytes(restored).contentEquals(bytes)) {
+                failures.add("$where: StateCodec no conserva el estado")
+            }
             val digest = Digest.stateDigestHash(state)
             if (digest != str(step, "digest")) {
                 failures.add("$where: el resumen difiere ($digest ≠ ${str(step, "digest")}): ${CanonicalJson.canonicalize(Digest.stateDigest(state))}")

@@ -315,6 +315,29 @@ Samsung and one Xiaomi):
 - [ ] Changing the time or time zone does not bring the unlock forward (QA-04).
 - [ ] Emergency calls and calls to the guardians always work.
 
+**Progress (2026-12-04).** Code complete and the APK builds; the four criteria
+above need physical phones and are a checklist in the PR. Differences from the
+table:
+
+- `core-kotlin` is compiled inside the module through a `srcDir` instead of
+  `include(":core-kotlin")`, which avoids adding a JVM subproject (and its Kotlin
+  plugin) to the Android build.
+- The service, receivers, and accessibility service are declared in the module's
+  `AndroidManifest.xml`, which Android merges: the `withAulaFocoNative.js` config
+  plugin was removed. Permissions and the blocked `SYSTEM_ALERT_WINDOW` live in
+  `app.json`.
+- The lock screen does not exempt the app itself (its events are ignored so it
+  does not flicker); it exempts the default dialer, `com.android.phone`,
+  `com.android.server.telecom`, and `com.android.systemui`.
+- Calling guardians opens the dialer with no number: the server stores no phone
+  numbers (zero personal data).
+- State is persisted with `StateCodec` (in `core-kotlin`), tested against the 789
+  vector steps.
+- `core-kotlin` is now Android-portable: its own base64url, DER signatures with
+  `SHA256withECDSA`, and P-256 parameters as constants
+  (`SHA256withECDSAinP1363Format` and `java.util.Base64` do not exist on Android).
+- MVP: `usesCleartextTraffic` to talk to the development server over HTTP.
+
 ### Sprint 3 — PII-free backend, encryption, and device credential (2 weeks)
 
 **Goal.** The backend stores no personal data, encrypts what is sensitive, and

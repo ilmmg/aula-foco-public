@@ -347,7 +347,8 @@ until a trusted header is configured.
 { "ok": false, "error": "human-readable description" }
 ```
 
-Common codes: `400` invalid input or personal data, `401` no session, `403`
-invalid session, signature, or ticket, `404` missing resource, `409` conflict,
-`429` rate limited. The API does not yet have a stable machine-readable error
-catalogue; define one before publishing external clients.
+Common codes: `400` invalid input (non-object body, invalid guardian `status`) or personal data, `401` no session, `403`
+invalid session, signature, or ticket, `404` missing resource or route, `409` conflict
+(key already assigned to another guardian/teacher/student, roster cap, or reused `cmdId`
+with different content), `413` body over 128 KB, `429` rate limited. The API does not yet
+have a stable machine-readable error catalogue; define one before publishing external clients.

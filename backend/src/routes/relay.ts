@@ -11,8 +11,10 @@ import { DEFAULT_POLICY } from '../../../core/src/policy.ts';
 import { parseCommand, parseGrant, parseRevoke } from '../../../core/src/schema.ts';
 import type { EcPublicJwk, MessageType } from '../../../core/src/types.ts';
 import type { AppContext } from '../context.ts';
+import { ConflictError } from '../db.ts';
 import { operatorKey, requireOperator, type OperatorVariables } from '../auth/operators.ts';
 import { rateLimit } from '../middleware/rate-limit.ts';
+import { readJsonObject } from './json-body.ts';
 
 function parseToken(raw: unknown, typ: MessageType): ParsedJws | null {
   const parsed = parseJws(raw, DEFAULT_POLICY.maxTokenLength);
@@ -33,8 +35,10 @@ export function relayRouter({ db, hub }: AppContext) {
     const path = kind === 'grant' ? '/grants' : '/revocations';
     const typ: MessageType = kind === 'grant' ? 'af-grant+jws' : 'af-revoke+jws';
     router.post(path, requireOperator(db, 'guardian'), perOperator, async (c) => {
-      const body = await c.req.json().catch(() => ({}));
-      const parsed = parseToken(body.token, typ);
+      const body = await readJsonObject(c);
+      if (!body) return c.json({ ok: false, error: 'Body JSON requerido' }, 400);
+      const rawToken = body.token;
+      const parsed = parseToken(rawToken, typ);
       if (!parsed) return c.json({ ok: false, error: `Token inválido o tipo distinto de ${typ}` }, 400);
       const schema = kind === 'grant' ? parseGrant(parsed.payload) : parseRevoke(parsed.payload);
       if (!schema.ok) return c.json({ ok: false, error: `Payload inválido: ${schema.detail}` }, 400);
@@ -46,15 +50,17 @@ export function relayRouter({ db, hub }: AppContext) {
       if (!signedBy(parsed, db.getGuardianKey(p.schoolId, p.studentId, p.gid))) {
         return c.json({ ok: false, error: 'Firma inválida para la clave registrada del tutor' }, 403);
       }
-      db.saveGuardianStatement(p.schoolId, p.studentId, p.gid, p.seq, kind, body.token);
-      hub.broadcastToStudent(p.schoolId, p.studentId, body.token);
+      const saved = db.saveGuardianStatement(p.schoolId, p.studentId, p.gid, p.seq, kind, rawToken as string);
+      if (saved) hub.broadcastToStudent(p.schoolId, p.studentId, rawToken as string);
       return c.json({ ok: true });
     });
   }
 
   router.post('/commands', requireOperator(db, 'teacher'), perOperator, async (c) => {
-    const body = await c.req.json().catch(() => ({}));
-    const parsed = parseToken(body.token, 'af-cmd+jws');
+    const body = await readJsonObject(c);
+    if (!body) return c.json({ ok: false, error: 'Body JSON requerido' }, 400);
+    const rawToken = body.token;
+    const parsed = parseToken(rawToken, 'af-cmd+jws');
     if (!parsed) return c.json({ ok: false, error: 'Token inválido o tipo distinto de af-cmd+jws' }, 400);
     const schema = parseCommand(parsed.payload);
     if (!schema.ok) return c.json({ ok: false, error: `Payload inválido: ${schema.detail}` }, 400);
@@ -66,8 +72,22 @@ export function relayRouter({ db, hub }: AppContext) {
     if (!signedBy(parsed, db.getTeacherKey(p.schoolId, p.classroomId, p.tid))) {
       return c.json({ ok: false, error: 'Firma inválida para la clave registrada del docente' }, 403);
     }
-    db.saveCommand(p.cmdId, p.schoolId, p.classroomId, p.sessionId, p.action, body.token, p.iat, p.action === 'lock' ? p.exp : undefined);
-    hub.broadcastToClassroom(p.schoolId, p.classroomId, body.token);
+    try {
+      db.saveCommand(
+        p.cmdId,
+        p.schoolId,
+        p.classroomId,
+        p.sessionId,
+        p.action,
+        rawToken as string,
+        p.iat,
+        p.action === 'lock' ? p.exp : undefined,
+      );
+    } catch (err) {
+      if (err instanceof ConflictError) return c.json({ ok: false, error: err.message }, 409);
+      throw err;
+    }
+    hub.broadcastToClassroom(p.schoolId, p.classroomId, rawToken as string);
     return c.json({ ok: true });
   });
 

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solo recibe cambios de ventana (qué app está al frente). canRetrieveWindowContent="false":
+     el servicio nunca lee textos, mensajes ni nada de lo que hay en pantalla. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/aulafoco_accessibility_description"
+    android:notificationTimeout="100" />

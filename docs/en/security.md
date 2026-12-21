@@ -98,6 +98,11 @@ Development uses HTTP/WS without TLS. In production: HTTPS/WSS,
 `AF_CORS_ORIGINS` with the allowed origins, and a proxy that passes the real
 client IP for rate limiting.
 
+The MVP student app enables cleartext HTTP (`usesCleartextTraffic` in
+`mobile/app.json`) only to reach the development server. Signatures protect the
+messages but not the confidentiality of the channel: before the pilot, serve
+HTTPS/WSS and remove that option.
+
 #### Residual privacy
 
 Even without personal data, the database links pseudonyms, classrooms, and lock

@@ -75,7 +75,8 @@ Stop the service or use a consistent SQLite backup before copying the database:
 sqlite3 ./data/aulafoco.db ".backup './data/aulafoco.backup.db'"
 ```
 
-The schema is created automatically. Formal migrations are not implemented yet;
+For file-backed databases, the backend enables `WAL` mode and `busy_timeout = 5000`.
+The schema is created and migrated automatically on startup using `PRAGMA user_version`;
 schema changes must be tested on a copy and documented with the change.
 
 ## Updates

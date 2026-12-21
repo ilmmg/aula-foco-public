@@ -1,213 +1,388 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, SafeAreaView, Alert } from 'react-native';
-import type { Enrollment } from '../../../core/src/types.ts';
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Platform,
+  Pressable,
+  StatusBar,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { enforcement, type Status } from '../enforcement.ts';
+import { humanizeEnrollmentError } from '../format.ts';
+import { inspectEnrollmentDraft, resolveEnrollmentInput } from '../qr.ts';
+import {
+  AppButton,
+  Badge,
+  Banner,
+  BrandHeader,
+  Card,
+  ScreenContainer,
+} from './components.tsx';
+import { AlertIcon, CheckIcon, ChevronLeftIcon, GearIcon, QrIcon } from './icons.tsx';
+import { brand, radius, shared, spacing, typography, useAppTheme } from './styles.ts';
 
-interface EnrollmentScreenProps {
-  onEnroll: (serverUrl: string, enrollment: Enrollment) => void;
-}
+/**
+ * Enrolamiento presencial: se escanea el QR que muestra la escuela (o se pega su texto). El teléfono
+ * genera su clave en el Keystore y la registra con el ticket de un solo uso del QR.
+ */
+export function EnrollmentScreen({
+  onEnrolled,
+  onCancel,
+  onScanningChange,
+}: {
+  onEnrolled: (status: Status) => void;
+  onCancel?: () => void;
+  onScanningChange?: (scanning: boolean) => void;
+}) {
+  const theme = useAppTheme();
+  const [permission, requestPermission] = useCameraPermissions();
+  const [scanning, setScanning] = useState(false);
+  const [serverUrl, setServerUrl] = useState('');
+  const [pasted, setPasted] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [cameraBlocked, setCameraBlocked] = useState(false);
 
-export function EnrollmentScreen({ onEnroll }: EnrollmentScreenProps) {
-  const [serverUrl, setServerUrl] = useState('http://localhost:3000');
-  const [studentId, setStudentId] = useState('alumno-1');
-  const [deviceId, setDeviceId] = useState('celular-alumno-1');
-  const [schoolId, setSchoolId] = useState('escuela-demo');
-  const [jsonInput, setJsonInput] = useState('');
-  const [loading, setLoading] = useState(false);
+  // Evita que CameraView dispare varias llamadas seguidas y queme el ticket de un solo uso.
+  const scanHandledRef = useRef(false);
 
-  async function handleAutoEnroll() {
-    setLoading(true);
+  const draft = useMemo(() => inspectEnrollmentDraft(pasted), [pasted]);
+
+  function updateScanning(next: boolean) {
+    setScanning(next);
+    onScanningChange?.(next);
+  }
+
+  async function enrollWith(text: string) {
+    if (busy) return;
+    setError(null);
+    updateScanning(false);
     try {
-      const res = await fetch(`${serverUrl.replace(/\/+$/, '')}/api/enroll`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          schoolId,
-          studentId,
-          deviceId,
-          name: 'Alumno ' + studentId,
-        }),
-      });
-      const data = await res.json();
-      if (data.ok && data.enrollment) {
-        onEnroll(serverUrl, data.enrollment);
-      } else {
-        Alert.alert('Error', data.error ?? 'No se pudo enrolar con el servidor');
-      }
-    } catch (e: any) {
-      Alert.alert('Error de conexión', e.message);
+      const resolved = resolveEnrollmentInput(text, serverUrl);
+      setBusy(true);
+      const nextStatus = await enforcement.enroll(
+        resolved.serverUrl,
+        resolved.schoolId,
+        resolved.studentId,
+        resolved.ticket,
+      );
+      onEnrolled(nextStatus);
+    } catch (e: unknown) {
+      setError(humanizeEnrollmentError(e));
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   }
 
-  function handleJsonEnroll() {
+  async function startScan() {
+    setError(null);
+    setCameraBlocked(false);
+    scanHandledRef.current = false;
     try {
-      const parsed = JSON.parse(jsonInput);
-      if (parsed.deviceId && parsed.studentId && parsed.schoolId && parsed.schoolKey && parsed.timeKey) {
-        onEnroll(serverUrl, parsed as Enrollment);
-      } else {
-        Alert.alert('Formato inválido', 'El JSON debe incluir deviceId, studentId, schoolId, schoolKey y timeKey.');
+      if (!permission?.granted) {
+        const result = await requestPermission();
+        if (!result.granted) {
+          setCameraBlocked(!result.canAskAgain);
+          setError(
+            result.canAskAgain
+              ? 'Sin permiso de cámara: podés concederlo al volver a tocar el botón o pegar el texto del QR abajo.'
+              : 'El permiso de cámara está bloqueado. Habilitalo desde Info de la app o pegá el texto del QR abajo.',
+          );
+          return;
+        }
       }
-    } catch {
-      Alert.alert('JSON Inválido', 'Verificá el texto pegado.');
+      updateScanning(true);
+    } catch (e: unknown) {
+      setError(humanizeEnrollmentError(e));
     }
+  }
+
+  if (scanning) {
+    const topInset = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 28) + 12 : 52;
+    return (
+      <View style={{ flex: 1, backgroundColor: '#000000' }}>
+        <CameraView
+          style={{ flex: 1 }}
+          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+          onMountError={() => {
+            updateScanning(false);
+            setError('No se pudo abrir la cámara. Podés pegar el texto del QR manualmente.');
+          }}
+          onBarcodeScanned={({ data }) => {
+            if (scanHandledRef.current || busy) return;
+            scanHandledRef.current = true;
+            void enrollWith(data);
+          }}
+        />
+        {/* Capa visual del escáner sin bloquear la lectura de CameraView */}
+        <View
+          pointerEvents="box-none"
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            justifyContent: 'space-between',
+            paddingHorizontal: spacing.xl,
+            paddingTop: topInset,
+            paddingBottom: 36,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: 'rgba(6, 17, 36, 0.78)',
+              borderRadius: radius.md,
+              paddingVertical: spacing.md,
+              paddingHorizontal: spacing.lg,
+              alignSelf: 'center',
+              maxWidth: 320,
+              gap: 4,
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700', textAlign: 'center' }}>
+              Escaneá el QR de tu escuela
+            </Text>
+            <Text style={{ color: '#CBD5E1', fontSize: 13, textAlign: 'center', lineHeight: 18 }}>
+              Alineá el código dentro del recuadro. Se leerá solo.
+            </Text>
+          </View>
+
+          <View style={{ alignItems: 'center', justifyContent: 'center' }} pointerEvents="none">
+            <View style={{ width: 224, height: 224, position: 'relative' }}>
+              <View style={{ position: 'absolute', top: 0, left: 0, width: 38, height: 38, borderTopWidth: 4, borderLeftWidth: 4, borderColor: brand.orangeLight, borderTopLeftRadius: 18 }} />
+              <View style={{ position: 'absolute', top: 0, right: 0, width: 38, height: 38, borderTopWidth: 4, borderRightWidth: 4, borderColor: brand.orangeLight, borderTopRightRadius: 18 }} />
+              <View style={{ position: 'absolute', bottom: 0, left: 0, width: 38, height: 38, borderBottomWidth: 4, borderLeftWidth: 4, borderColor: brand.orangeLight, borderBottomLeftRadius: 18 }} />
+              <View style={{ position: 'absolute', bottom: 0, right: 0, width: 38, height: 38, borderBottomWidth: 4, borderRightWidth: 4, borderColor: brand.orangeLight, borderBottomRightRadius: 18 }} />
+            </View>
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Cancelar escaneo"
+            onPress={() => updateScanning(false)}
+            style={({ pressed }) => ({
+              minHeight: 50,
+              borderRadius: radius.md,
+              backgroundColor: 'rgba(6, 17, 36, 0.88)',
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.25)',
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: pressed ? 0.85 : 1,
+            })}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700' }}>Cancelar</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <View style={styles.header}>
-          <Text style={styles.logo}>🛡️</Text>
-          <Text style={styles.title}>Enrolamiento Escolar</Text>
-          <Text style={styles.subtitle}>
-            Vinculá este dispositivo con tu escuela para activar el protocolo seguro de Aula Foco.
-          </Text>
+    <ScreenContainer theme={theme}>
+      <BrandHeader
+        theme={theme}
+        subtitle={onCancel ? 'Re-enrolar teléfono' : 'Vinculación escolar'}
+        right={
+          onCancel ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Volver al panel"
+              onPress={onCancel}
+              style={({ pressed }) => ({
+                minHeight: 48,
+                paddingHorizontal: 12,
+                borderRadius: radius.sm,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                backgroundColor: theme.surface,
+                borderWidth: 1,
+                borderColor: theme.border,
+                opacity: pressed ? 0.8 : 1,
+              })}
+            >
+              <ChevronLeftIcon color={theme.text} size={16} />
+              <Text style={[typography.bodyStrong, { color: theme.text }]}>Volver</Text>
+            </Pressable>
+          ) : undefined
+        }
+      />
+
+      <View style={{ gap: spacing.sm, marginTop: spacing.xs }}>
+        <Badge
+          theme={theme}
+          tone="info"
+          label={onCancel ? 'Nuevo QR requerido' : 'Paso previo · Una sola vez'}
+        />
+        <Text style={[typography.display, { color: theme.text }]}>
+          {onCancel ? 'Vinculá un QR nuevo' : 'Vinculá este teléfono con tu escuela'}
+        </Text>
+        <Text style={[typography.subtitle, { color: theme.textMuted }]}>
+          Pedí en la escuela el código QR de enrolamiento. Vale una sola vez y vence a los 15 minutos.
+        </Text>
+      </View>
+
+      {error && (
+        <Banner
+          theme={theme}
+          tone="danger"
+          title="No pudimos completar el enrolamiento"
+          body={error}
+          icon={<AlertIcon color={theme.tones.danger.dot} size={20} />}
+        >
+          {cameraBlocked && (
+            <AppButton
+              theme={theme}
+              variant="secondary"
+              label="Abrir Info de la app"
+              icon={<GearIcon color={theme.secondaryText} size={18} />}
+              onPress={() => {
+                if (!enforcement.openAppDetails()) {
+                  setError('Abrí manualmente Ajustes → Aplicaciones → Aula Foco Alumno → Permisos → Cámara.');
+                }
+              }}
+            />
+          )}
+        </Banner>
+      )}
+
+      {busy && (
+        <Banner
+          theme={theme}
+          tone="info"
+          title="Registrando este teléfono…"
+          body="Generando la clave de seguridad del dispositivo y validando el código con la escuela."
+        />
+      )}
+
+      <AppButton
+        theme={theme}
+        variant="primary"
+        label={busy ? 'Registrando…' : 'Escanear QR de la escuela'}
+        loading={busy}
+        disabled={busy}
+        icon={<QrIcon color={theme.primaryText} size={20} />}
+        onPress={() => void startScan()}
+        style={{ minHeight: 54 }}
+      />
+
+      <View style={[shared.row, { gap: spacing.md, marginVertical: spacing.xs }]}>
+        <View style={{ flex: 1, height: 1, backgroundColor: theme.border }} />
+        <Text style={[typography.caption, { color: theme.textSubtle }]}>o ingresalo manualmente</Text>
+        <View style={{ flex: 1, height: 1, backgroundColor: theme.border }} />
+      </View>
+
+      <Card theme={theme}>
+        <View style={[shared.rowBetween, { gap: spacing.sm }]}>
+          <Text style={[typography.cardTitle, { color: theme.text, flex: 1, flexShrink: 1 }]}>Sin cámara</Text>
+          {draft.valid && (
+            <Badge
+              theme={theme}
+              tone="ok"
+              label={draft.hasUrl ? 'QR listo con servidor' : 'QR válido'}
+            />
+          )}
         </View>
+        <Text style={[typography.body, { color: theme.textMuted }]}>
+          Pegá el texto del QR. Si no incluye la dirección del servidor escolar, completala abajo.
+        </Text>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Servidor del Colegio</Text>
+        <View style={{ gap: 6 }}>
+          <Text style={[typography.caption, { color: theme.textSubtle }]}>Texto del QR</Text>
           <TextInput
-            style={styles.input}
-            value={serverUrl}
-            onChangeText={setServerUrl}
-            placeholder="http://192.0.2.10:3000"
-            autoCapitalize="none"
-          />
-
-          <Text style={styles.sectionTitle}>Enrolamiento Automático (Demo)</Text>
-          <TextInput
-            style={styles.input}
-            value={studentId}
-            onChangeText={setStudentId}
-            placeholder="ID de Alumno (ej: alumno-1)"
-            autoCapitalize="none"
-          />
-          <TextInput
-            style={styles.input}
-            value={deviceId}
-            onChangeText={setDeviceId}
-            placeholder="ID de Dispositivo (ej: celular-1)"
-            autoCapitalize="none"
-          />
-
-          <TouchableOpacity
-            style={[styles.button, loading && styles.buttonDisabled]}
-            onPress={handleAutoEnroll}
-            disabled={loading}
-          >
-            <Text style={styles.buttonText}>{loading ? 'Enrolando...' : 'Enrolar con el Colegio'}</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>O pegar configuración del QR (JSON)</Text>
-          <TextInput
-            style={[styles.input, styles.textArea]}
-            value={jsonInput}
-            onChangeText={setJsonInput}
-            placeholder='{"deviceId":"...","studentId":"...", ...}'
+            accessibilityLabel="Texto del QR de enrolamiento"
+            style={[
+              typography.mono,
+              {
+                minHeight: 88,
+                textAlignVertical: 'top',
+                borderWidth: 1,
+                borderColor: draft.valid ? theme.tones.ok.border : theme.borderStrong,
+                borderRadius: radius.sm,
+                padding: spacing.md,
+                backgroundColor: theme.isDark ? brand.midnight : '#FFFFFF',
+                color: theme.text,
+              },
+            ]}
             multiline
-            numberOfLines={4}
             autoCapitalize="none"
+            autoCorrect={false}
+            value={pasted}
+            onChangeText={(value) => {
+              setPasted(value);
+              if (error) setError(null);
+            }}
+            placeholder='{"v":1,"schoolId":"escuela-demo","studentId":"…","ticket":"…"}'
+            placeholderTextColor={theme.textSubtle}
+            editable={!busy}
           />
-          <TouchableOpacity style={styles.secondaryButton} onPress={handleJsonEnroll}>
-            <Text style={styles.secondaryButtonText}>Aplicar configuración</Text>
-          </TouchableOpacity>
         </View>
-      </ScrollView>
-    </SafeAreaView>
+
+        <View style={{ gap: 6 }}>
+          <Text style={[typography.caption, { color: theme.textSubtle }]}>
+            {draft.hasUrl ? 'Dirección del servidor (ya incluida en el QR)' : 'Dirección del servidor escolar'}
+          </Text>
+          {draft.hasUrl && draft.url ? (
+            <View
+              style={[
+                shared.row,
+                {
+                  gap: spacing.sm,
+                  padding: spacing.md,
+                  borderRadius: radius.sm,
+                  backgroundColor: theme.tones.ok.bg,
+                  borderWidth: 1,
+                  borderColor: theme.tones.ok.border,
+                },
+              ]}
+            >
+              <CheckIcon color={theme.tones.ok.dot} size={16} />
+              <Text style={[typography.mono, { color: theme.tones.ok.text, flex: 1 }]}>{draft.url}</Text>
+            </View>
+          ) : (
+            <TextInput
+              accessibilityLabel="Dirección del servidor escolar"
+              style={{
+                minHeight: 48,
+                borderWidth: 1,
+                borderColor: theme.borderStrong,
+                borderRadius: radius.sm,
+                paddingHorizontal: spacing.md,
+                paddingVertical: 10,
+                fontSize: 14,
+                backgroundColor: theme.isDark ? brand.midnight : '#FFFFFF',
+                color: theme.text,
+              }}
+              value={serverUrl}
+              onChangeText={(value) => {
+                setServerUrl(value);
+                if (error) setError(null);
+              }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              placeholder="http://192.0.2.10:5173"
+              placeholderTextColor={theme.textSubtle}
+              editable={!busy}
+            />
+          )}
+        </View>
+
+        <AppButton
+          theme={theme}
+          variant="secondary"
+          label="Enrolar con el texto"
+          disabled={busy || !pasted.trim()}
+          onPress={() => void enrollWith(pasted)}
+        />
+      </Card>
+
+      <Text style={[typography.caption, { color: theme.textSubtle, textAlign: 'center', paddingHorizontal: spacing.sm }]}>
+        La clave de seguridad queda guardada dentro de tu teléfono. Aula Foco no guarda tu nombre en el servidor.
+      </Text>
+    </ScreenContainer>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#f8fafc',
-  },
-  scroll: {
-    padding: 20,
-  },
-  header: {
-    alignItems: 'center',
-    marginVertical: 24,
-  },
-  logo: {
-    fontSize: 48,
-    marginBottom: 8,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#1e293b',
-  },
-  subtitle: {
-    fontSize: 13,
-    color: '#64748b',
-    textAlign: 'center',
-    marginTop: 6,
-    paddingHorizontal: 20,
-    lineHeight: 18,
-  },
-  card: {
-    backgroundColor: '#ffffff',
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    elevation: 1,
-  },
-  sectionTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#334155',
-    marginBottom: 8,
-    marginTop: 4,
-  },
-  input: {
-    backgroundColor: '#f1f5f9',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: '#0f172a',
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-  },
-  textArea: {
-    height: 90,
-    textAlignVertical: 'top',
-    fontFamily: 'monospace',
-    fontSize: 12,
-  },
-  button: {
-    backgroundColor: '#4f46e5',
-    borderRadius: 10,
-    paddingVertical: 13,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: 'bold',
-  },
-  secondaryButton: {
-    backgroundColor: '#0f172a',
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  secondaryButtonText: {
-    color: '#ffffff',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-});
