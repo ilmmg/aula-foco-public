@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="aulafoco_navy">#011F54</color>
+  <color name="aulafoco_midnight">#061124</color>
+  <color name="aulafoco_card">#0D1C36</color>
+  <color name="aulafoco_card_border">#223A63</color>
+  <color name="aulafoco_surface_muted">#15284A</color>
+  <color name="aulafoco_surface_border">#3B598C</color>
+  <color name="aulafoco_orange">#F67102</color>
+  <color name="aulafoco_orange_light">#FB923C</color>
+  <color name="aulafoco_orange_soft_text">#FED7AA</color>
+  <color name="aulafoco_pill_bg">#29F67102</color>
+  <color name="aulafoco_pill_border">#66FB923C</color>
+  <color name="aulafoco_halo_border">#52FB923C</color>
+  <color name="aulafoco_text_primary">#FFFFFF</color>
+  <color name="aulafoco_text_secondary">#CBD5E1</color>
+  <color name="aulafoco_text_subtle">#94A3B8</color>
+  <color name="aulafoco_emergency">#DC2626</color>
+  <color name="aulafoco_ripple_light">#38FFFFFF</color>
+  <color name="aulafoco_ripple_subtle">#24FFFFFF</color>
+</resources>

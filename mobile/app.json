@@ -4,11 +4,14 @@
     "slug": "aula-foco-student",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
     "android": {
       "package": "com.aulafoco.student",
       "adaptiveIcon": {
-        "backgroundColor": "#4f46e5"
+        "foregroundImage": "./assets/adaptive-icon-foreground.png",
+        "monochromeImage": "./assets/adaptive-icon-monochrome.png",
+        "backgroundColor": "#011F54"
       },
       "permissions": [
         "CAMERA",
@@ -28,7 +31,14 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#4f46e5"
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#011F54",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#061124"
+          }
         }
       ],
       [

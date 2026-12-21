@@ -39,7 +39,7 @@ class AulaFocoAccessibilityService : AccessibilityService() {
         EngineStore.addListener(listener)
         main.post(ticker)
         try {
-            if (EngineStore.isEnrolled()) EnforcementService.start(this)
+            if (EngineStore.isEnrolled() && EngineStore.config()?.revoked != true) EnforcementService.start(this)
         } catch (e: Exception) {
             Log.w(TAG, "no se pudo iniciar el servicio: ${e.message}")
         }
@@ -71,14 +71,17 @@ class AulaFocoAccessibilityService : AccessibilityService() {
 
     /** decide() corre en el hilo del motor; la ventana se toca solo en el hilo principal. */
     private fun refresh() {
-        worker.execute {
-            try {
-                val decision = EngineStore.decide() ?: return@execute
-                main.post { apply(decision) }
-            } catch (e: Exception) {
-                Log.e(TAG, "decide falló", e)
+        if (worker.isShutdown) return
+        try {
+            worker.execute {
+                try {
+                    val decision = EngineStore.decide() ?: return@execute
+                    main.post { apply(decision) }
+                } catch (e: Exception) {
+                    Log.e(TAG, "decide falló", e)
+                }
             }
-        }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
     }
 
     private fun apply(decision: Decision) {
@@ -89,6 +92,11 @@ class AulaFocoAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "AulaFoco"
         private const val REFRESH_MS = 15_000L
-        private val ALWAYS_EXEMPT = setOf("com.android.phone", "com.android.server.telecom", "com.android.systemui")
+        private val ALWAYS_EXEMPT = setOf(
+            "com.android.phone",
+            "com.android.server.telecom",
+            "com.android.systemui",
+            "com.android.emergency",
+        )
     }
 }

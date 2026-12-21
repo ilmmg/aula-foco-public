@@ -14,19 +14,22 @@ import java.security.PrivateKey
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
+import java.util.UUID
 
 /**
  * Credencial del teléfono: un par P-256 no exportable en Android Keystore (StrongBox si existe, si no
  * TEE). La clave privada nunca sale del hardware; el servidor conoce solo la pública y su huella.
  */
 object DeviceKey {
-    private const val ALIAS = "aulafoco-device-key"
+    const val DEFAULT_ALIAS = "aulafoco-device-key"
     private const val KEYSTORE = "AndroidKeyStore"
 
     private fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
 
-    private fun generate(strongBox: Boolean) {
-        val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
+    fun newAlias(): String = "$DEFAULT_ALIAS-${UUID.randomUUID().toString().replace("-", "").take(12)}"
+
+    private fun generate(alias: String, strongBox: Boolean) {
+        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
             .setDigests(KeyProperties.DIGEST_SHA256)
             .apply { if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setIsStrongBoxBacked(true) }
@@ -35,27 +38,28 @@ object DeviceKey {
     }
 
     @Synchronized
-    fun ensure() {
-        if (keyStore().containsAlias(ALIAS)) return
+    fun ensure(alias: String = DEFAULT_ALIAS) {
+        if (keyStore().containsAlias(alias)) return
         try {
-            generate(strongBox = true)
+            generate(alias, strongBox = true)
         } catch (_: Exception) {
             // StrongBoxUnavailableException (o un fabricante que falla distinto): se usa el TEE.
-            keyStore().deleteEntry(ALIAS)
-            generate(strongBox = false)
+            try { keyStore().deleteEntry(alias) } catch (_: Exception) {}
+            generate(alias, strongBox = false)
         }
     }
 
-    /** Crea un par nuevo (re-enrolamiento): la clave anterior deja de existir en el teléfono. */
     @Synchronized
-    fun rotate() {
-        keyStore().deleteEntry(ALIAS)
-        ensure()
+    fun delete(alias: String) {
+        try {
+            val ks = keyStore()
+            if (ks.containsAlias(alias)) ks.deleteEntry(alias)
+        } catch (_: Exception) {}
     }
 
-    fun publicJwk(): EcPublicJwk {
-        ensure()
-        val pub = keyStore().getCertificate(ALIAS).publicKey as ECPublicKey
+    fun publicJwk(alias: String = DEFAULT_ALIAS): EcPublicJwk {
+        ensure(alias)
+        val pub = keyStore().getCertificate(alias).publicKey as ECPublicKey
         fun coord(v: BigInteger): String {
             val raw = v.toByteArray().let { if (it.size > 32) it.copyOfRange(it.size - 32, it.size) else it }
             return Base64Url.encode(ByteArray(32 - raw.size) + raw)
@@ -63,12 +67,12 @@ object DeviceKey {
         return EcPublicJwk(coord(pub.w.affineX), coord(pub.w.affineY))
     }
 
-    fun deviceId(): String = Jwk.thumbprint(publicJwk())
+    fun deviceId(alias: String = DEFAULT_ALIAS): String = Jwk.thumbprint(publicJwk(alias))
 
     /** Firma ES256 de un texto de desafío: r||s de 64 bytes en base64url, como en los JWS del protocolo. */
-    fun sign(text: String): String {
-        ensure()
-        val key = keyStore().getKey(ALIAS, null) as PrivateKey
+    fun sign(text: String, alias: String = DEFAULT_ALIAS): String {
+        ensure(alias)
+        val key = keyStore().getKey(alias, null) as PrivateKey
         val der = Signature.getInstance("SHA256withECDSA").run {
             initSign(key)
             update(text.toByteArray(Charsets.UTF_8))

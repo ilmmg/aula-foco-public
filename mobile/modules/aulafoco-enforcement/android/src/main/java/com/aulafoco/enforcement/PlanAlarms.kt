@@ -36,6 +36,6 @@ object PlanAlarms {
         }
         // Un segundo de margen: llegar apenas después del cambio, no apenas antes.
         val delay = (next - now + MIN_DELAY_MS).coerceIn(MIN_DELAY_MS, MAX_DELAY_MS)
-        alarms.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + delay, intent(context))
+        alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + delay, intent(context))
     }
 }

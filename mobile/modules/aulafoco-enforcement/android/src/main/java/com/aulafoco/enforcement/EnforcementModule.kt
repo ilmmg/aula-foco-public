@@ -20,6 +20,24 @@ class EnforcementModule : Module() {
         get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
     private val listener: (Decision) -> Unit = { d -> decisionMap(d)?.let { sendEvent("onDecision", it) } }
+    private val statusListener: (EngineStore.StatusUpdate) -> Unit = { update ->
+        sendEvent(
+            "onStatusChanged",
+            mapOf(
+                "revoked" to update.revoked,
+                "connection" to connectionMap(update.connection),
+            ),
+        )
+    }
+    private val revokedListener: () -> Unit = {
+        sendEvent("onRevoked", mapOf("revoked" to true))
+    }
+
+    private fun connectionMap(c: EngineStore.ConnectionSnapshot): Map<String, Any?> = mapOf(
+        "state" to c.state,
+        "lastSyncAt" to c.lastSyncAt?.toDouble(),
+        "lastAckAt" to c.lastAckAt?.toDouble(),
+    )
 
     private fun decisionMap(d: Decision?): Map<String, Any?>? = d?.let {
         mapOf(
@@ -37,6 +55,8 @@ class EnforcementModule : Module() {
         EngineStore.init(ctx)
         val enrollment = EngineStore.enrollment()
         val config = EngineStore.config()
+        val rawConnection = EngineStore.connection
+        val resolvedConnection = if (config?.revoked == true) rawConnection.copy(state = "revoked") else rawConnection
         return mapOf(
             "enrolled" to (enrollment != null),
             "revoked" to (config?.revoked ?: false),
@@ -47,26 +67,34 @@ class EnforcementModule : Module() {
             "accessibilityEnabled" to Platform.isAccessibilityEnabled(ctx),
             "batteryOptimizationIgnored" to Platform.isBatteryOptimizationIgnored(ctx),
             "notificationsEnabled" to Platform.areNotificationsEnabled(ctx),
+            "connection" to connectionMap(resolvedConnection),
             "decision" to decisionMap(if (enrollment != null) EngineStore.decide() else null),
         )
     }
 
-    private fun open(intent: Intent) {
+    private fun open(intent: Intent): Boolean = try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (_: Exception) {
+        false
     }
 
     override fun definition() = ModuleDefinition {
         Name("AulaFocoEnforcement")
 
-        Events("onDecision")
+        Events("onDecision", "onStatusChanged", "onRevoked")
 
         OnCreate {
             appContext.reactContext?.let { EngineStore.init(it) }
             EngineStore.addListener(listener)
+            EngineStore.addStatusListener(statusListener)
+            EngineStore.addRevokedListener(revokedListener)
         }
 
         OnDestroy {
             EngineStore.removeListener(listener)
+            EngineStore.removeStatusListener(statusListener)
+            EngineStore.removeRevokedListener(revokedListener)
         }
 
         AsyncFunction("getStatus") { status() }
@@ -76,13 +104,29 @@ class EnforcementModule : Module() {
          * Si ya había un enrolamiento, se crea una clave nueva (la anterior queda revocada en el servidor).
          */
         AsyncFunction("enroll") { serverUrl: String, schoolId: String, studentId: String, ticket: String ->
-            require(serverUrl.startsWith("http://") || serverUrl.startsWith("https://")) { "URL del servidor inválida" }
+            val normalizedUrl = Backend.normalizeUrl(serverUrl)
+            require(Regex("^https?://\\S+$", RegexOption.IGNORE_CASE).matches(normalizedUrl)) { "URL del servidor inválida" }
             require(Schema.ID_RE.matches(schoolId) && Schema.ID_RE.matches(studentId)) { "QR inválido" }
+            require(Regex("^[A-Za-z0-9_-]{32}$").matches(ticket)) { "QR inválido: ticket" }
             val ctx = context
             EngineStore.init(ctx)
-            if (EngineStore.isEnrolled()) DeviceKey.rotate() else DeviceKey.ensure()
-            val enrollment = Backend.enroll(serverUrl, schoolId, studentId, ticket)
-            EngineStore.enroll(serverUrl, enrollment)
+            val enrolled = EngineStore.isEnrolled()
+            val previousAlias = EngineStore.keyAlias()
+            val candidateAlias = if (enrolled) DeviceKey.newAlias() else previousAlias
+            DeviceKey.ensure(candidateAlias)
+            val enrollment = try {
+                Backend.enroll(normalizedUrl, schoolId, studentId, ticket, candidateAlias)
+            } catch (e: Exception) {
+                if (candidateAlias != previousAlias) DeviceKey.delete(candidateAlias)
+                throw e
+            }
+            try {
+                EngineStore.enroll(normalizedUrl, enrollment, candidateAlias)
+            } catch (e: Exception) {
+                if (candidateAlias != previousAlias) DeviceKey.delete(candidateAlias)
+                throw e
+            }
+            if (candidateAlias != previousAlias) DeviceKey.delete(previousAlias)
             EnforcementService.start(ctx)
             status()
         }

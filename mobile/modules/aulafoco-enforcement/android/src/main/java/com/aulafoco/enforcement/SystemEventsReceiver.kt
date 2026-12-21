@@ -12,18 +12,21 @@ import android.util.Log
  */
 class SystemEventsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action !in ALLOWED_ACTIONS) return
         val pending = goAsync()
         Thread {
             try {
                 EngineStore.init(context)
                 if (EngineStore.isEnrolled()) {
                     PlanAlarms.schedule(context, EngineStore.observe())
-                    try {
-                        EnforcementService.start(context)
-                    } catch (e: Exception) {
-                        // Android 12+ puede negar iniciar un servicio en primer plano desde segundo plano
-                        // (p. ej. ante TIME_SET); el servicio de accesibilidad sigue aplicando el bloqueo.
-                        Log.w(TAG, "no se pudo iniciar el servicio: ${e.message}")
+                    if (EngineStore.config()?.revoked != true) {
+                        try {
+                            EnforcementService.start(context)
+                        } catch (e: Exception) {
+                            // Android 12+ puede negar iniciar un servicio en primer plano desde segundo plano
+                            // (p. ej. ante TIME_SET); el servicio de accesibilidad sigue aplicando el bloqueo.
+                            Log.w(TAG, "no se pudo iniciar el servicio: ${e.message}")
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -36,5 +39,13 @@ class SystemEventsReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "AulaFoco"
+        private val ALLOWED_ACTIONS = setOf(
+            Intent.ACTION_LOCKED_BOOT_COMPLETED,
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            PlanAlarms.ACTION,
+        )
     }
 }

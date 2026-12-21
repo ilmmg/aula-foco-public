@@ -9,6 +9,7 @@ import com.aulafoco.core.Decision
 import com.aulafoco.core.DeviceState
 import com.aulafoco.core.Engine
 import com.aulafoco.core.Enrollment
+import com.aulafoco.core.Env
 import com.aulafoco.core.IngestResult
 import com.aulafoco.core.Json
 import com.aulafoco.core.StateCodec
@@ -27,15 +28,24 @@ object EngineStore {
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "aulafoco-engine") }
     private val main = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<(Decision) -> Unit>()
+    private val statusListeners = CopyOnWriteArraySet<(StatusUpdate) -> Unit>()
+    private val revokedListeners = CopyOnWriteArraySet<() -> Unit>()
 
     private lateinit var app: Context
     private var state: DeviceState? = null
-    private var config: Config? = null
+    @Volatile private var config: Config? = null
     @Volatile var lastDecision: Decision? = null
+        private set
+    @Volatile var connection: ConnectionSnapshot = ConnectionSnapshot("disconnected", null, null)
         private set
 
     /** Datos de conexión que no son parte del estado del núcleo. */
-    data class Config(val serverUrl: String, val revoked: Boolean)
+    data class Config(val serverUrl: String, val revoked: Boolean, val keyAlias: String = DeviceKey.DEFAULT_ALIAS)
+
+    /** Estado real del enlace con la escuela (no se persiste: refleja esta sesión del servicio). */
+    data class ConnectionSnapshot(val state: String, val lastSyncAt: Long?, val lastAckAt: Long?)
+
+    data class StatusUpdate(val revoked: Boolean, val connection: ConnectionSnapshot)
 
     private fun dir(): File = app.createDeviceProtectedStorageContext().filesDir
     private fun stateFile() = AtomicFile(File(dir(), "aulafoco-state.json"))
@@ -48,6 +58,9 @@ object EngineStore {
         run {
             state = try { StateCodec.decodeBytes(stateFile().readFully()) } catch (_: Exception) { null }
             config = try { decodeConfig(configFile().readFully()) } catch (_: Exception) { null }
+            if (config?.revoked == true) {
+                connection = ConnectionSnapshot("revoked", null, null)
+            }
         }
     }
 
@@ -65,19 +78,29 @@ object EngineStore {
     }
 
     private fun encodeConfig(c: Config): ByteArray =
-        CanonicalJson.canonicalBytes(Json.Obj(mapOf("v" to Json.Num(1), "serverUrl" to Json.Str(c.serverUrl), "revoked" to Json.Bool(c.revoked))))
+        CanonicalJson.canonicalBytes(
+            Json.Obj(
+                mapOf(
+                    "v" to Json.Num(1),
+                    "serverUrl" to Json.Str(c.serverUrl),
+                    "revoked" to Json.Bool(c.revoked),
+                    "keyAlias" to Json.Str(c.keyAlias),
+                ),
+            ),
+        )
 
     private fun decodeConfig(bytes: ByteArray): Config? {
         val f = (CanonicalJson.parse(bytes) as? Json.Obj)?.fields ?: return null
         val url = (f["serverUrl"] as? Json.Str)?.value ?: return null
-        return Config(url, (f["revoked"] as? Json.Bool)?.value ?: false)
+        val keyAlias = (f["keyAlias"] as? Json.Str)?.value?.takeIf { it.isNotBlank() } ?: DeviceKey.DEFAULT_ALIAS
+        return Config(url, (f["revoked"] as? Json.Bool)?.value ?: false, keyAlias)
     }
 
     /** Persiste y publica. Solo desde el hilo del motor. */
-    private fun commit(next: DeviceState) {
+    private fun commit(next: DeviceState, env: Env) {
         write(stateFile(), StateCodec.encodeBytes(next))
         state = next
-        publish(Engine.decide(next, EnvReader.read(app)))
+        publish(Engine.decide(next, env))
     }
 
     private fun publish(decision: Decision) {
@@ -86,47 +109,123 @@ object EngineStore {
         if (changed) main.post { listeners.forEach { it(decision) } }
     }
 
+    private fun publishStatus(revoked: Boolean, snap: ConnectionSnapshot) {
+        val update = StatusUpdate(revoked, snap)
+        main.post { statusListeners.forEach { it(update) } }
+    }
+
     fun addListener(listener: (Decision) -> Unit) = listeners.add(listener)
     fun removeListener(listener: (Decision) -> Unit) = listeners.remove(listener)
 
+    fun addStatusListener(listener: (StatusUpdate) -> Unit) = statusListeners.add(listener)
+    fun removeStatusListener(listener: (StatusUpdate) -> Unit) = statusListeners.remove(listener)
+
+    fun addRevokedListener(listener: () -> Unit) = revokedListeners.add(listener)
+    fun removeRevokedListener(listener: () -> Unit) = revokedListeners.remove(listener)
+
+    @Synchronized
+    fun updateConnection(nextState: String, syncAt: Long? = null, ackAt: Long? = null) {
+        val current = connection
+        val resolvedState = if (config?.revoked == true && nextState != "revoked") "revoked" else nextState
+        val updated = ConnectionSnapshot(
+            state = resolvedState,
+            lastSyncAt = syncAt ?: current.lastSyncAt,
+            lastAckAt = ackAt ?: current.lastAckAt,
+        )
+        if (updated == current) return
+        connection = updated
+        publishStatus(config?.revoked == true, updated)
+    }
+
+    @Synchronized
+    fun recordSync(timestampMs: Long = System.currentTimeMillis(), markConnected: Boolean = true) {
+        val current = connection
+        val nextState = when {
+            config?.revoked == true -> "revoked"
+            markConnected -> "connected"
+            else -> current.state
+        }
+        val updated = current.copy(state = nextState, lastSyncAt = timestampMs)
+        connection = updated
+        publishStatus(config?.revoked == true, updated)
+    }
+
+    @Synchronized
+    fun recordAck(timestampMs: Long = System.currentTimeMillis()) {
+        val current = connection
+        val updated = current.copy(lastAckAt = timestampMs)
+        connection = updated
+        publishStatus(config?.revoked == true, updated)
+    }
+
     fun isEnrolled(): Boolean = run { state != null }
     fun config(): Config? = run { config }
+    fun keyAlias(): String = run { config?.keyAlias ?: DeviceKey.DEFAULT_ALIAS }
     fun enrollment() = run { state?.enrollment }
 
     /** Enrolamiento nuevo (o re-enrolamiento): reemplaza el estado por uno vacío con las claves fijadas. */
-    fun enroll(serverUrl: String, enrollment: Enrollment) = run {
-        val fresh = Engine.observe(Engine.createDeviceState(enrollment), EnvReader.read(app))
-        val c = Config(Backend.normalizeUrl(serverUrl), revoked = false)
+    fun enroll(serverUrl: String, enrollment: Enrollment, keyAlias: String = DeviceKey.DEFAULT_ALIAS) = run {
+        val env = EnvReader.read(app)
+        val fresh = Engine.observe(Engine.createDeviceState(enrollment), env)
+        val previousConfig = config
+        val c = Config(Backend.normalizeUrl(serverUrl), revoked = false, keyAlias = keyAlias)
         write(configFile(), encodeConfig(c))
-        config = c
-        commit(fresh)
+        try {
+            write(stateFile(), StateCodec.encodeBytes(fresh))
+            state = fresh
+            config = c
+            val snap = ConnectionSnapshot("connecting", null, null)
+            connection = snap
+            publish(Engine.decide(fresh, env))
+            publishStatus(false, snap)
+        } catch (e: Exception) {
+            if (previousConfig != null) {
+                try { write(configFile(), encodeConfig(previousConfig)) } catch (_: Exception) {}
+            } else {
+                try { configFile().delete() } catch (_: Exception) {}
+            }
+            throw e
+        }
     }
 
-    /** La escuela reemplazó la clave de este teléfono (cierre 4004): hace falta un QR nuevo. */
-    fun markRevoked() = run {
-        config?.let {
-            val c = it.copy(revoked = true)
-            write(configFile(), encodeConfig(c))
-            config = c
-        }
+    /**
+     * La escuela reemplazó la clave de este teléfono (cierre 4004): hace falta un QR nuevo.
+     * Solo aplica si el deviceId revocado coincide con el enrolamiento actual.
+     */
+    fun markRevoked(expectedDeviceId: String? = null): Boolean = run {
+        val currentState = state ?: return@run false
+        if (expectedDeviceId != null && currentState.enrollment.deviceId != expectedDeviceId) return@run false
+        val current = config ?: return@run false
+        if (current.revoked) return@run true
+        val c = current.copy(revoked = true)
+        write(configFile(), encodeConfig(c))
+        config = c
+        val snap = connection.copy(state = "revoked")
+        connection = snap
+        publishStatus(true, snap)
+        main.post { revokedListeners.forEach { it() } }
+        true
     }
 
     fun observe(): Decision? = run {
         val s = state ?: return@run null
-        commit(Engine.observe(s, EnvReader.read(app)))
+        val env = EnvReader.read(app)
+        commit(Engine.observe(s, env), env)
         lastDecision
     }
 
     fun beginTimeSync(nonce: String) = run {
         val s = state ?: return@run
-        commit(Engine.beginTimeSync(s, EnvReader.read(app), nonce))
+        val env = EnvReader.read(app)
+        commit(Engine.beginTimeSync(s, env, nonce), env)
     }
 
     fun ingest(token: String): IngestResult? = run {
         val s = state ?: return@run null
-        val out = Engine.ingest(s, EnvReader.read(app), token)
+        val env = EnvReader.read(app)
+        val out = Engine.ingest(s, env, token)
         // ingest siempre devuelve un estado (aun si rechaza el token, registra el paso del tiempo).
-        commit(out.state)
+        commit(out.state, env)
         out.result
     }
 
