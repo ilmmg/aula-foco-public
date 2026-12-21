@@ -11,6 +11,18 @@ export function enrollRouter({ db, hub }: AppContext) {
     const outcome = enrollDevice(db, body as Record<string, unknown>);
     if (!outcome.ok) return c.json({ ok: false, error: outcome.error }, outcome.status);
     if (outcome.previousKid) hub.revokeDevice(outcome.previousKid);
+    db.appendAudit({
+      schoolId: outcome.enrollment.schoolId,
+      actorRole: 'device',
+      actorId: outcome.enrollment.deviceId,
+      action: 'device.enroll',
+      targetId: outcome.enrollment.studentId,
+      payload: {
+        studentId: outcome.enrollment.studentId,
+        deviceKid: outcome.enrollment.deviceId,
+        previousKid: outcome.previousKid,
+      },
+    });
     return c.json({ ok: true, enrollment: outcome.enrollment });
   });
 

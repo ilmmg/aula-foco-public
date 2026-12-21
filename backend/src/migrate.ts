@@ -180,6 +180,48 @@ const ZERO_PII_SCHEMA = `
   );
 `;
 
+// 0003: endurecimiento para piloto. Habilita role 'admin' en operator_sessions (preservando filas
+// existentes), agrega administradores de escuela por clave pública ES256 y el registro de auditoría
+// encadenado por hash sin PII ni secretos.
+const PILOT_HARDENING_SCHEMA = `
+  CREATE TABLE operator_sessions_new (
+    token_hash TEXT PRIMARY KEY,
+    role TEXT NOT NULL CHECK(role IN ('guardian', 'teacher', 'admin')),
+    school_id TEXT NOT NULL,
+    scope_id TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  INSERT INTO operator_sessions_new (token_hash, role, school_id, scope_id, subject_id, expires_at, created_at)
+    SELECT token_hash, role, school_id, scope_id, subject_id, expires_at, created_at FROM operator_sessions;
+  DROP TABLE operator_sessions;
+  ALTER TABLE operator_sessions_new RENAME TO operator_sessions;
+
+  CREATE TABLE school_admins (
+    school_id TEXT NOT NULL REFERENCES schools(id),
+    admin_id TEXT NOT NULL,
+    public_jwk TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('active', 'suspended')),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (school_id, admin_id)
+  );
+
+  CREATE TABLE audit_log (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    school_id TEXT NOT NULL,
+    actor_role TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_id TEXT,
+    payload_hash TEXT NOT NULL,
+    prev_hash TEXT NOT NULL,
+    entry_hash TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_audit_log_school_seq ON audit_log (school_id, seq);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -209,6 +251,13 @@ export const MIGRATIONS: readonly Migration[] = [
           : seal(secrets, row.time_key_private, `time-key:${row.id}`);
         update.run(schoolKey, timeKey, row.id);
       }
+    },
+  },
+  {
+    version: 3,
+    name: '0003_pilot_hardening',
+    up(db) {
+      db.exec(PILOT_HARDENING_SCHEMA);
     },
   },
 ];

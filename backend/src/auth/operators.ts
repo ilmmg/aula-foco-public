@@ -13,7 +13,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { randomBytes } from 'node:crypto';
 import { ID_RE } from '../../../core/src/schema.ts';
 import { b64uEncode } from '../../../core/src/base64url.ts';
-import type { Database, OperatorSession } from '../db.ts';
+import type { Database, OperatorRole, OperatorSession } from '../db.ts';
 import { challengeText, randomNonce, verifyChallengeSignature } from '../crypto/es256.ts';
 
 const CHALLENGE_TTL_MS = 60_000;
@@ -56,17 +56,27 @@ export type LoginOutcome =
 export function login(db: Database, challenges: ChallengeStore, body: Record<string, unknown>): LoginOutcome {
   const { challengeId, role, schoolId, scopeId, subjectId, sig } = body;
   if (typeof challengeId !== 'string' || typeof sig !== 'string') return { ok: false, status: 400, error: 'challengeId y sig requeridos' };
-  if (role !== 'guardian' && role !== 'teacher') return { ok: false, status: 400, error: "role debe ser 'guardian' o 'teacher'" };
+  if (role !== 'guardian' && role !== 'teacher' && role !== 'admin') {
+    return { ok: false, status: 400, error: "role debe ser 'guardian', 'teacher' o 'admin'" };
+  }
   for (const value of [schoolId, scopeId, subjectId]) {
     if (typeof value !== 'string' || !ID_RE.test(value)) return { ok: false, status: 400, error: 'schoolId, scopeId o subjectId inválido' };
+  }
+  const s = schoolId as string;
+  const scope = scopeId as string;
+  const subject = subjectId as string;
+  if (role === 'admin' && scope !== s) {
+    return { ok: false, status: 400, error: 'Para role admin, scopeId debe coincidir con schoolId' };
   }
   const nonce = challenges.take(challengeId);
   if (nonce === null) return { ok: false, status: 403, error: 'Desafío inválido o vencido' };
 
-  const s = schoolId as string;
-  const scope = scopeId as string;
-  const subject = subjectId as string;
-  const key = role === 'guardian' ? db.getGuardianKey(s, scope, subject) : db.getTeacherKey(s, scope, subject);
+  const key =
+    role === 'guardian'
+      ? db.getGuardianKey(s, scope, subject)
+      : role === 'teacher'
+        ? db.getTeacherKey(s, scope, subject)
+        : db.getSchoolAdminKey(s, subject);
   if (!key || !verifyChallengeSignature(key, challengeText.operator(nonce, role, s, scope, subject), sig)) {
     // Mismo mensaje si no existe el operador o si la firma falla: no revela quién está registrado.
     return { ok: false, status: 403, error: 'Credenciales inválidas' };
@@ -78,7 +88,7 @@ export function login(db: Database, challenges: ChallengeStore, body: Record<str
 export type OperatorVariables = { operator: OperatorSession };
 
 /** Exige una sesión del rol indicado. Deja la sesión en `c.get('operator')`. */
-export function requireOperator(db: Database, role: 'guardian' | 'teacher'): MiddlewareHandler<{ Variables: OperatorVariables }> {
+export function requireOperator(db: Database, role: OperatorRole): MiddlewareHandler<{ Variables: OperatorVariables }> {
   return async (c, next) => {
     const header = c.req.header('Authorization') ?? '';
     const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(header);

@@ -50,8 +50,13 @@ export class TokenBuckets {
   }
 }
 
-/** IP del par TCP. No se confía en X-Forwarded-For: detrás de un proxy hay que configurarlo aparte. */
-export function clientIp(c: Context): string {
+/** IP del cliente. Lee la primera IP de X-Forwarded-For solo cuando trustProxy es true. */
+export function clientIp(c: Context, trustProxy = false): string {
+  if (trustProxy) {
+    const forwarded = c.req.header('X-Forwarded-For');
+    const first = forwarded?.split(',')[0]?.trim();
+    if (first) return first;
+  }
   try {
     return getConnInfo(c).remote.address ?? 'unknown';
   } catch {

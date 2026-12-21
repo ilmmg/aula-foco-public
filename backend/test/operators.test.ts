@@ -80,7 +80,19 @@ test('el estado del aula exige sesión de docente de esa aula', async () => {
   const teacherSession = (await login('teacher', classroomId, 'doc-1', teacher)).body.token;
   const status = await call('GET', path, undefined, teacherSession);
   assert.equal(status.status, 200);
-  assert.deepEqual(Object.keys(status.body.acks[0]).sort(), ['deviceEnrolled', 'locked', 'lockedUntil', 'quality', 'reason', 'studentId', 'updatedAt']);
+  assert.deepEqual(Object.keys(status.body.acks[0]).sort(), [
+    'connected',
+    'deviceEnrolled',
+    'lastSeenAt',
+    'locked',
+    'lockedUntil',
+    'noSignal',
+    'quality',
+    'reason',
+    'signal',
+    'studentId',
+    'updatedAt',
+  ]);
 });
 
 test('relay: solo acepta tokens del operador de la sesión, firmados con su clave registrada', async () => {
