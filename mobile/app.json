@@ -36,7 +36,6 @@
           "resizeMode": "contain",
           "backgroundColor": "#011F54",
           "dark": {
-            "image": "./assets/splash-icon.png",
             "backgroundColor": "#061124"
           }
         }
