@@ -80,7 +80,7 @@ test('migrar una base del MVP anterior quita los nombres y sella las claves priv
     const row = raw.prepare('SELECT school_key_private, time_key_private FROM schools').get() as Record<string, string>;
     assert.ok(row.school_key_private!.startsWith('v1.') && !row.school_key_private!.includes('"d"'), 'clave de escuela sellada');
     assert.ok(row.time_key_private!.startsWith('v1.'), 'clave de tiempo sellada');
-    assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 2);
+    assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 3);
     raw.close();
 
     // Con otra AF_ENCRYPTION_KEY la base no se puede usar.

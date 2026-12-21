@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   inspectEnrollmentDraft,
+  isCleartextUrl,
   normalizeServerUrl,
   parseEnrollmentQr,
   QrError,
@@ -80,4 +81,14 @@ test('inspectEnrollmentDraft no lanza errores', () => {
     inspectEnrollmentDraft(JSON.stringify({ v: 1, schoolId: 'e', studentId: 's', ticket, url: 'http://192.0.2.10:5173/' })),
     { valid: true, hasUrl: true, url: 'http://192.0.2.10:5173' },
   );
+});
+
+test('isCleartextUrl detecta http:// sin distinguir mayúsculas', () => {
+  assert.equal(isCleartextUrl('http://192.0.2.10:5173'), true);
+  assert.equal(isCleartextUrl('HTTP://escuela.local'), true);
+  assert.equal(isCleartextUrl('  Http://localhost:3000/ '), true);
+  assert.equal(isCleartextUrl('https://escuela.ejemplo'), false);
+  assert.equal(isCleartextUrl('HTTPS://192.0.2.10:5173'), false);
+  assert.equal(isCleartextUrl(''), false);
+  assert.equal(isCleartextUrl('192.0.2.10:5173'), false);
 });

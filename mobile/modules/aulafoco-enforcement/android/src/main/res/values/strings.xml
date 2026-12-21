@@ -20,4 +20,9 @@
   <string name="aulafoco_lock_btn_dialer_desc">Abrir el marcador telefónico</string>
   <string name="aulafoco_lock_calls_note">Llamar siempre funciona durante la pausa.</string>
   <string name="aulafoco_lock_privacy_note">Aula Foco no ve tus mensajes, fotos ni pantalla.</string>
+
+  <string name="aulafoco_device_admin_label">Protección de Aula Foco</string>
+  <string name="aulafoco_device_admin_description">Evita desinstalar Aula Foco por error durante la clase y avisa al docente si se desactiva. No borra datos ni cambia el bloqueo del teléfono.</string>
+  <string name="aulafoco_device_admin_disable_warning">Si desactivas esta protección, el docente verá el aviso PROTECTION_DISABLED hasta que la vuelvas a activar.</string>
+  <string name="aulafoco_device_admin_add_explanation">Protección opcional contra desinstalación durante la clase. Aula Foco no solicita permisos para borrar datos, cambiar la contraseña ni bloquear el dispositivo.</string>
 </resources>

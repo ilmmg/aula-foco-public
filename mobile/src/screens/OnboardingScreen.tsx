@@ -136,7 +136,7 @@ export function OnboardingScreen({
     },
     3: {
       title: 'Que siga activa durante la clase',
-      subtitle: 'Dos ajustes recomendados para que Android no cierre la protección en segundo plano.',
+      subtitle: 'Dos ajustes recomendados y uno opcional para que la protección siga activa en clase.',
     },
   }[step];
 
@@ -398,6 +398,37 @@ export function OnboardingScreen({
                 openWithFallback(
                   () => enforcement.requestIgnoreBatteryOptimizations(),
                   'Abrí Ajustes → Aplicaciones → Aula Foco Alumno → Batería → Sin restricciones.',
+                )
+              }
+            />
+          </Card>
+
+          <Card theme={theme}>
+            <View style={[shared.rowBetween, { gap: spacing.sm }]}>
+              <View style={[shared.row, { gap: spacing.sm, flex: 1, flexShrink: 1 }]}>
+                <ShieldIcon color={theme.text} size={20} />
+                <Text style={[typography.cardTitle, { color: theme.text, flexShrink: 1 }]}>
+                  Protección contra desinstalación
+                </Text>
+              </View>
+              <Badge
+                theme={theme}
+                tone={status.deviceAdminEnabled ? 'ok' : 'muted'}
+                label={status.deviceAdminEnabled ? 'Activa' : 'Opcional'}
+              />
+            </View>
+            <Text style={[typography.body, { color: theme.textMuted }]}>
+              Ajuste voluntario para evitar desinstalar Aula Foco por error durante la clase. No pide permisos para borrar datos, cambiar tu contraseña ni bloquear el teléfono.
+            </Text>
+            <AppButton
+              theme={theme}
+              variant="secondary"
+              label={status.deviceAdminEnabled ? 'Protección activa' : 'Activar (opcional)'}
+              disabled={Boolean(status.deviceAdminEnabled)}
+              onPress={() =>
+                openWithFallback(
+                  () => enforcement.requestDeviceAdmin(),
+                  'Abrí Ajustes → Seguridad → Apps de administración del dispositivo → Aula Foco.',
                 )
               }
             />

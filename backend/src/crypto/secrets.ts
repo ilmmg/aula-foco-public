@@ -53,6 +53,26 @@ export function loadSecrets(env: NodeJS.ProcessEnv, options: { dev: boolean }): 
   return { encryptionKey, pepperKey, dev: options.dev };
 }
 
+/**
+ * Carga el token maestro de administración (`AF_ADMIN_TOKEN`, 32 bytes base64url distinta de las
+ * otras claves). Fuera de desarrollo es obligatorio; en `--dev` es opcional, pero si viene se valida.
+ */
+export function loadAdminToken(env: NodeJS.ProcessEnv, options: { dev: boolean; secrets: Secrets }): string | undefined {
+  const raw = env.AF_ADMIN_TOKEN;
+  if (raw === undefined || raw.trim() === '') {
+    if (options.dev) return undefined;
+    throw new SecretsError(
+      `Falta AF_ADMIN_TOKEN. Generar uno con: node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`,
+    );
+  }
+  const trimmed = raw.trim();
+  const bytes = decodeKey('AF_ADMIN_TOKEN', trimmed);
+  if (timingSafeEqual(bytes, options.secrets.encryptionKey) || timingSafeEqual(bytes, options.secrets.pepperKey)) {
+    throw new SecretsError('AF_ADMIN_TOKEN debe ser distinta de AF_ENCRYPTION_KEY y AF_PEPPER_KEY');
+  }
+  return trimmed;
+}
+
 const SEAL_PREFIX = 'v1.';
 const IV_BYTES = 12;
 const TAG_BYTES = 16;

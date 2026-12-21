@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { loadSecrets, SecretsError } from './crypto/secrets.ts';
+import { loadAdminToken, loadSecrets, SecretsError } from './crypto/secrets.ts';
 import { startServer } from './app.ts';
 
 // `--dev` (npm run dev): permite arrancar sin AF_ENCRYPTION_KEY ni AF_PEPPER_KEY, con claves fijas
@@ -7,8 +7,10 @@ import { startServer } from './app.ts';
 const dev = process.argv.includes('--dev');
 
 let secrets;
+let adminToken: string | undefined;
 try {
   secrets = loadSecrets(process.env, { dev });
+  adminToken = loadAdminToken(process.env, { dev, secrets });
 } catch (err) {
   if (err instanceof SecretsError) {
     console.error(`[Aula Foco Backend] No arranca: ${err.message}`);
@@ -28,12 +30,20 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
   process.exit(1);
 }
 
+const trustProxy = process.env.AF_TRUST_PROXY === '1';
+const requireTls = process.env.AF_REQUIRE_TLS === '1';
+const logJson = process.env.AF_LOG_JSON === '1';
+const adminAuth = { required: !dev || Boolean(adminToken), ...(adminToken ? { masterToken: adminToken } : {}) };
 const corsOrigins = (process.env.AF_CORS_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean);
 const running = await startServer({
   secrets,
   dbPath: resolve(process.env.DB_PATH ?? './data/aulafoco.db'),
   port,
   corsOrigins: corsOrigins.length > 0 ? corsOrigins : dev ? ['http://localhost:5173'] : [],
+  trustProxy,
+  requireTls,
+  logJson,
+  adminAuth,
 });
 
 if (dev && !running.ctx.db.getSchool('escuela-demo')) {
@@ -42,4 +52,6 @@ if (dev && !running.ctx.db.getSchool('escuela-demo')) {
   running.ctx.db.createClassroom('escuela-demo', 'aula-101', '5to Grado A');
 }
 
-console.log(`[Aula Foco Backend] HTTP en http://localhost:${running.port} · WebSocket en ws://localhost:${running.port}/ws`);
+console.log(
+  `[Aula Foco Backend] HTTP en http://localhost:${running.port} · WebSocket en ws://localhost:${running.port}/ws · adminAuth=${adminAuth.required} · trustProxy=${trustProxy} · requireTls=${requireTls} · logJson=${logJson}`,
+);

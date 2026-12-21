@@ -8,10 +8,11 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   UserCheck,
 } from 'lucide-react';
 import { getOrCreateRoleKey, sameEcPublicJwk, signJwsInBrowser, type StoredKeyInfo } from '../crypto.ts';
-import { api, demoStudentId, isValidId, operatorApi, type StudentItem } from '../api.ts';
+import { adminApi, api, demoStudentId, isValidId, operatorApi, type StudentItem } from '../api.ts';
 import { aliasOf } from '../aliases.ts';
 import { decodeJws, type GuardianRosterEntry, type GuardianRosterPayload } from '../jws.ts';
 import { formatDateTimeShort } from '../status.ts';
@@ -49,6 +50,14 @@ function saveStoredSeq(schoolId: string, studentId: string, gid: string, seq: nu
 
 function stateStorageKey(schoolId: string, studentId: string, gid: string) {
   return `af_tutor_state_${schoolId}_${studentId}_${gid}`;
+}
+
+function deviceAdminStorageKey(schoolId: string, studentId: string) {
+  return `af_tutor_device_admin_${schoolId}_${studentId}`;
+}
+
+function readDeviceAdminOptIn(schoolId: string, studentId: string): boolean {
+  return localStorage.getItem(deviceAdminStorageKey(schoolId, studentId)) === '1';
 }
 
 function buildWindows(
@@ -135,6 +144,7 @@ export function TutorView({
   const [busy, setBusy] = useState<null | 'register' | 'suspend' | 'grant' | 'revoke' | 'demo'>(null);
   const [msg, setMsg] = useState<{ text: string; tone: AlertTone } | null>(null);
   const [lastToken, setLastToken] = useState<string | null>(null);
+  const [deviceAdminOptIn, setDeviceAdminOptIn] = useState(false);
 
   const gidValid = isValidId(gid.trim());
   const studentValid = isValidId(studentId.trim());
@@ -219,10 +229,15 @@ export function TutorView({
     return () => window.clearTimeout(t);
   }, [loadRoster]);
 
-  // Sincroniza secuencia y último estado local persistido al cambiar de identidad
+  // Sincroniza secuencia, último estado y preferencia opcional de Device Admin al cambiar de identidad
   useEffect(() => {
     const sid = studentId.trim();
     const cleanGid = gid.trim();
+    if (!sid) {
+      setDeviceAdminOptIn(false);
+    } else {
+      setDeviceAdminOptIn(readDeviceAdminOptIn(schoolId, sid));
+    }
     if (!sid || !cleanGid) {
       setSeq(0);
       setLastDecision(null);
@@ -233,6 +248,14 @@ export function TutorView({
     setLastDecision(saved === 'granted' || saved === 'revoked' ? saved : null);
     setConfirmRevoke(false);
   }, [schoolId, studentId, gid]);
+
+  function handleToggleDeviceAdmin() {
+    const sid = studentId.trim();
+    if (!isValidId(sid)) return;
+    const next = !deviceAdminOptIn;
+    setDeviceAdminOptIn(next);
+    localStorage.setItem(deviceAdminStorageKey(schoolId, sid), next ? '1' : '0');
+  }
 
   const cleanGid = gid.trim();
   const cleanSid = studentId.trim();
@@ -267,11 +290,17 @@ export function TutorView({
     setMsg(null);
     setBusy(status === 'suspended' ? 'suspend' : 'register');
     try {
-      const { data } = await api<{ ok: boolean; error?: string }>(
+      const res = await adminApi<{ ok: boolean; error?: string }>(
         `/schools/${schoolId}/students/${cleanSid}/guardians`,
-        { body: { gid: cleanGid, publicJwk: keyInfo.publicJwk, status } },
+        { schoolId, body: { gid: cleanGid, publicJwk: keyInfo.publicJwk, status } },
       );
-      if (!data.ok) throw new Error(data.error ?? 'No se pudo actualizar el padrón de tutores.');
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(
+          res.data.error ??
+            'Requiere acceso de administración. Ingresá el token maestro o iniciá sesión en "Paso 1 · Escuela → Acceso de administración".',
+        );
+      }
+      if (!res.data.ok) throw new Error(res.data.error ?? 'No se pudo actualizar el padrón de tutores.');
       await loadRoster();
       setMsg({
         text:
@@ -784,6 +813,77 @@ export function TutorView({
           )}
         </Card>
       </div>
+
+      {/* Protección adicional opcional (Device Admin en Android) */}
+      <Card className="p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                deviceAdminOptIn ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+              }`}
+              aria-hidden="true"
+            >
+              <Smartphone className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-navy-900">
+                  Protección adicional contra desinstalación (Android)
+                </h3>
+                <Badge tone={deviceAdminOptIn ? 'success' : 'neutral'} dot>
+                  {deviceAdminOptIn ? 'Opcional · Activada' : 'Opcional · Desactivada'}
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed max-w-3xl">
+                Preferencia <strong>voluntaria</strong> y <strong>sin perfil MDM</strong> (no instala administrador de dispositivo de empresa ni Device Owner).
+                Si la familia decide habilitarla en el teléfono del alumno y luego el alumno la desactiva, la app envía una alerta visible al docente con el código{' '}
+                <code className="font-mono font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 text-[11px]">
+                  PROTECTION_DISABLED
+                </code>
+                .
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Esta elección se guarda localmente en este navegador para{' '}
+                {studentValid ? (
+                  <>
+                    <strong className="text-slate-700">{studentLabel(cleanSid)}</strong> ({schoolId}).
+                  </>
+                ) : (
+                  'el alumno seleccionado.'
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0 self-start sm:self-center">
+            <span className="text-xs font-semibold text-slate-700" id="tutor-device-admin-label">
+              {deviceAdminOptIn ? 'Solicitada' : 'No solicitada'}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={deviceAdminOptIn}
+              aria-labelledby="tutor-device-admin-label"
+              aria-describedby="tutor-device-admin-desc"
+              disabled={!studentValid}
+              onClick={handleToggleDeviceAdmin}
+              className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-700 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${
+                deviceAdminOptIn ? 'bg-emerald-700' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                  deviceAdminOptIn ? 'translate-x-5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+        <p id="tutor-device-admin-desc" className="sr-only">
+          Activar o desactivar la preferencia voluntaria de protección adicional contra desinstalación en Android.
+        </p>
+      </Card>
 
       {lastToken && <TokenInspector token={lastToken} title="Última declaración firmada del tutor" />}
     </div>

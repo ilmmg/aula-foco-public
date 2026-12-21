@@ -22,10 +22,12 @@ import {
   type StoredKeyInfo,
 } from '../crypto.ts';
 import {
+  adminApi,
   api,
   isValidId,
   operatorApi,
   type ClassroomItem,
+  type ClassroomStatusResponse,
   type StudentAck,
 } from '../api.ts';
 import { aliasOf } from '../aliases.ts';
@@ -33,7 +35,9 @@ import { decodeJws, type ClassroomRosterPayload } from '../jws.ts';
 import {
   classifyAck,
   formatRelativeTime,
+  formatThresholdLabel,
   formatTimeShort,
+  STALE_ACK_MS,
   timeQualityLabel,
   type StatusCategory,
 } from '../status.ts';
@@ -90,6 +94,8 @@ export function TeacherView({
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() =>
     localStorage.getItem(sessionKeyFor(schoolId, 'aula-101')),
   );
+  const [serverSessionActive, setServerSessionActive] = useState<boolean | null>(null);
+  const [noSignalThresholdMs, setNoSignalThresholdMs] = useState<number>(STALE_ACK_MS);
   const [durationMinutes, setDurationMinutes] = useState<number>(80);
 
   const [studentsStatus, setStudentsStatus] = useState<StudentAck[]>([]);
@@ -182,6 +188,9 @@ export function TeacherView({
     } else {
       setActiveSessionId(null);
     }
+    setServerSessionActive(null);
+    setStudentsStatus([]);
+    setNoSignalThresholdMs(STALE_ACK_MS);
     setAuthError(null);
   }, [schoolId, cleanCid]);
 
@@ -225,7 +234,7 @@ export function TeacherView({
     if (manual) setRefreshing(true);
 
     try {
-      const res = await operatorApi<{ ok: boolean; acks?: StudentAck[]; error?: string }>(
+      const res = await operatorApi<ClassroomStatusResponse>(
         `/schools/${schoolId}/classrooms/${cleanCid}/status`,
         {
           role: 'teacher',
@@ -240,11 +249,18 @@ export function TeacherView({
 
       if (res.data.ok && res.data.acks) {
         setStudentsStatus(res.data.acks);
+        if (typeof res.data.sessionActive === 'boolean') {
+          setServerSessionActive(res.data.sessionActive);
+        }
+        if (typeof res.data.noSignalThresholdMs === 'number' && res.data.noSignalThresholdMs > 0) {
+          setNoSignalThresholdMs(res.data.noSignalThresholdMs);
+        }
         setLastUpdatedAt(Date.now());
         setNowTick(Date.now());
         setAuthError(null);
       } else if (res.status === 403 || res.status === 401) {
         setIsLinked(false);
+        setServerSessionActive(null);
         setAuthError(res.data.error ?? 'Tu clave no tiene sesión autorizada para esta aula. Volvé a vincularla.');
       } else if (res.status === 429) {
         setAuthError('Demasiadas consultas seguidas. Pausando brevemente la actualización automática.');
@@ -253,6 +269,7 @@ export function TeacherView({
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       setIsLinked(false);
+      setServerSessionActive(null);
       setAuthError(err instanceof Error ? err.message : 'No se pudo autenticar la sesión docente.');
     } finally {
       if (manual) setRefreshing(false);
@@ -286,11 +303,17 @@ export function TeacherView({
     setAuthError(null);
     setBusy('register');
     try {
-      const { data } = await api<{ ok: boolean; error?: string }>(
+      const res = await adminApi<{ ok: boolean; error?: string }>(
         `/schools/${schoolId}/classrooms/${cleanCid}/teachers`,
-        { body: { tid: cleanTid, publicJwk: keyInfo.publicJwk } },
+        { schoolId, body: { tid: cleanTid, publicJwk: keyInfo.publicJwk } },
       );
-      if (!data.ok) throw new Error(data.error ?? 'No se pudo vincular la clave al aula.');
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(
+          res.data.error ??
+            'Requiere acceso de administración. Ingresá el token maestro o iniciá sesión en "Paso 1 · Escuela → Acceso de administración".',
+        );
+      }
+      if (!res.data.ok) throw new Error(res.data.error ?? 'No se pudo vincular la clave al aula.');
       setIsLinked(true);
       setKeyMismatch(false);
       setIsPollingPaused(false);
@@ -383,9 +406,12 @@ export function TeacherView({
     return studentsStatus.map((ack) => ({
       ack,
       alias: aliasOf(schoolId, ack.studentId),
-      status: classifyAck(ack, nowTick),
+      status: classifyAck(ack, nowTick, noSignalThresholdMs),
     }));
-  }, [studentsStatus, schoolId, nowTick]);
+  }, [studentsStatus, schoolId, nowTick, noSignalThresholdMs]);
+
+  const thresholdLabel = formatThresholdLabel(noSignalThresholdMs);
+  const isSessionActive = serverSessionActive === true || (serverSessionActive === null && Boolean(activeSessionId));
 
   const counts = useMemo(() => {
     const map: Record<StatusCategory, number> = {
@@ -439,7 +465,7 @@ export function TeacherView({
     {
       label: 'Controlar y monitorear',
       detail: counts.total > 0 ? `${counts.total} ${counts.total === 1 ? 'alumno' : 'alumnos'} en el aula` : 'Bloquear / desbloquear',
-      status: activeSessionId ? 'done' : isLinked ? 'active' : 'pending',
+      status: isSessionActive ? 'done' : isLinked ? 'active' : 'pending',
     },
   ];
 
@@ -493,7 +519,7 @@ export function TeacherView({
     },
     {
       key: 'offline',
-      label: 'Sin conexión',
+      label: 'Sin señal',
       value: counts.offline,
       icon: <WifiOff className="w-4 h-4" />,
       accent: 'text-slate-700 bg-slate-100',
@@ -516,9 +542,9 @@ export function TeacherView({
                   Panel del Docente — Llave 2
                 </h2>
                 <Badge tone="navy">Control de aula</Badge>
-                {activeSessionId && (
+                {isSessionActive && (
                   <Badge tone="danger" dot pulse>
-                    Sesión activa
+                    {serverSessionActive === true ? 'Sesión activa en aula' : 'Sesión activa'}
                   </Badge>
                 )}
               </div>
@@ -703,16 +729,18 @@ export function TeacherView({
             </div>
 
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
-              {activeSessionId ? (
+              {isSessionActive ? (
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span>Sesión activa registrada:</span>
+                  <span>
+                    {serverSessionActive === true ? 'Sesión activa confirmada por el servidor' : 'Sesión activa registrada'}:
+                  </span>
                   <span className="font-mono font-bold text-rose-800 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
-                    {activeSessionId}
+                    {activeSessionId ?? 'ACTIVA'}
                   </span>
                 </div>
               ) : (
                 <span className="text-slate-600">
-                  No hay sesión de bloqueo activa iniciada desde este navegador para <strong>{cleanCid || 'esta aula'}</strong>.
+                  No hay sesión de bloqueo activa para <strong>{cleanCid || 'esta aula'}</strong>.
                 </span>
               )}
             </div>
@@ -740,6 +768,11 @@ export function TeacherView({
               <h3 className="text-base font-bold text-navy-900">
                 Estado en vivo — {currentClassroomName}
               </h3>
+              {isSessionActive && (
+                <Badge tone="danger" dot pulse>
+                  Sesión activa
+                </Badge>
+              )}
               {isLinked ? (
                 <Badge tone={isPollingPaused ? 'warning' : 'success'} dot>
                   {isPollingPaused
@@ -753,7 +786,9 @@ export function TeacherView({
               )}
             </div>
             <p className="text-xs text-slate-600 mt-0.5">
-              Un teléfono enrolado sin acuse por más de 2 minutos se marca automáticamente como <strong>Sin conexión</strong>.
+              Un teléfono enrolado sin latido ni acuse por más de{' '}
+              <strong>{thresholdLabel.replace(/^>\s*/, '')}</strong> se marca automáticamente como{' '}
+              <strong>Sin señal ({thresholdLabel})</strong>.
             </p>
           </div>
 
@@ -867,12 +902,13 @@ export function TeacherView({
                     <th className="py-3 px-4">Alumno</th>
                     <th className="py-3 px-4">Estado actual</th>
                     <th className="py-3 px-4">Detalle / Motivo</th>
-                    <th className="py-3 px-4">Último acuse</th>
+                    <th className="py-3 px-4">Última señal / acuse</th>
                     <th className="py-3 px-4">Reloj</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {filteredStudents.map(({ ack, alias, status }) => {
+                    const lastSeen = ack.lastSeenAt ?? ack.updatedAt;
                     const rowTint =
                       status.category === 'locked'
                         ? 'bg-rose-50/40'
@@ -880,7 +916,12 @@ export function TeacherView({
                           ? 'bg-amber-50/60'
                           : status.category === 'revoked'
                             ? 'bg-purple-50/40'
-                            : 'hover:bg-slate-50/70';
+                            : status.category === 'offline'
+                              ? 'bg-slate-50/80'
+                              : 'hover:bg-slate-50/70';
+                    const showCode =
+                      status.category === 'platform_off' ||
+                      (status.category === 'offline' && ack.deviceEnrolled);
                     return (
                       <tr key={ack.studentId} className={`transition-colors ${rowTint}`}>
                         <td className="py-3.5 px-4">
@@ -894,21 +935,37 @@ export function TeacherView({
                         </td>
                         <td className="py-3.5 px-4">
                           <StatusBadge status={status} />
-                          {status.category === 'platform_off' && (
-                            <p className="font-mono text-[10px] text-amber-900 mt-1">{status.code}</p>
+                          {showCode && (
+                            <p
+                              className={`font-mono text-[10px] font-semibold mt-1 ${
+                                status.category === 'platform_off' ? 'text-amber-900' : 'text-slate-600'
+                              }`}
+                            >
+                              {status.code}
+                            </p>
                           )}
                         </td>
                         <td className="py-3.5 px-4 text-xs text-slate-700 max-w-xs">
-                          {ack.locked && ack.lockedUntil ? (
+                          {ack.locked && ack.lockedUntil && status.category !== 'offline' ? (
                             <p className="font-semibold text-rose-800 tabular-nums">
                               Libera automáticamente a las {formatTimeShort(ack.lockedUntil)}
                             </p>
                           ) : (
                             <p>{status.detail}</p>
                           )}
+                          {status.code === 'PROTECTION_DISABLED' && (
+                            <p className="text-[11px] text-amber-900 mt-1">
+                              Ayuda: pedile al alumno revisar Protección adicional / Accesibilidad en Ajustes de Android.
+                            </p>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                          {ack.updatedAt ? formatRelativeTime(ack.updatedAt, nowTick) : 'Sin acuse'}
+                          <div>{lastSeen ? formatRelativeTime(lastSeen, nowTick) : 'Sin señal'}</div>
+                          {ack.connected === true ? (
+                            <div className="text-[10px] font-semibold text-emerald-700 mt-0.5">● En línea</div>
+                          ) : ack.connected === false && ack.deviceEnrolled ? (
+                            <div className="text-[10px] font-semibold text-slate-500 mt-0.5">○ Desconectado</div>
+                          ) : null}
                         </td>
                         <td className="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap">
                           {timeQualityLabel(ack.quality)}
@@ -922,41 +979,74 @@ export function TeacherView({
 
             {/* Móvil: tarjetas compactas */}
             <div className="md:hidden space-y-2.5">
-              {filteredStudents.map(({ ack, alias, status }) => (
-                <article
-                  key={ack.studentId}
-                  className={`p-3.5 rounded-xl border space-y-2.5 ${
-                    status.category === 'locked'
-                      ? 'bg-rose-50/50 border-rose-200'
-                      : status.category === 'platform_off'
-                        ? 'bg-amber-50/60 border-amber-300'
-                        : status.category === 'revoked'
-                          ? 'bg-purple-50/50 border-purple-200'
-                          : 'bg-white border-slate-200'
-                  }`}
-                >
-                  <div className="flex flex-col items-start gap-2">
-                    <div className="w-full min-w-0">
-                      <h4 className="font-bold text-sm text-navy-900 break-words">{alias ?? 'Sin alias local'}</h4>
-                      <p className="font-mono text-[11px] text-slate-500 break-all">{ack.studentId}</p>
+              {filteredStudents.map(({ ack, alias, status }) => {
+                const lastSeen = ack.lastSeenAt ?? ack.updatedAt;
+                const showCode =
+                  status.category === 'platform_off' ||
+                  (status.category === 'offline' && ack.deviceEnrolled);
+                return (
+                  <article
+                    key={ack.studentId}
+                    className={`p-3.5 rounded-xl border space-y-2.5 ${
+                      status.category === 'locked'
+                        ? 'bg-rose-50/50 border-rose-200'
+                        : status.category === 'platform_off'
+                          ? 'bg-amber-50/60 border-amber-300'
+                          : status.category === 'revoked'
+                            ? 'bg-purple-50/50 border-purple-200'
+                            : status.category === 'offline'
+                              ? 'bg-slate-50 border-slate-300'
+                              : 'bg-white border-slate-200'
+                    }`}
+                  >
+                    <div className="flex flex-col items-start gap-2">
+                      <div className="w-full min-w-0">
+                        <h4 className="font-bold text-sm text-navy-900 break-words">{alias ?? 'Sin alias local'}</h4>
+                        <p className="font-mono text-[11px] text-slate-500 break-all">{ack.studentId}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StatusBadge status={status} />
+                        {showCode && (
+                          <span
+                            className={`font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                              status.category === 'platform_off'
+                                ? 'bg-amber-100/80 text-amber-950 border-amber-300'
+                                : 'bg-white text-slate-600 border-slate-300'
+                            }`}
+                          >
+                            {status.code}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <StatusBadge status={status} />
-                  </div>
-                  <p className="text-xs text-slate-700 leading-snug">
-                    {ack.locked && ack.lockedUntil ? (
-                      <span className="font-semibold text-rose-800 tabular-nums">
-                        Libera automáticamente a las {formatTimeShort(ack.lockedUntil)}
-                      </span>
-                    ) : (
-                      status.detail
+                    <p className="text-xs text-slate-700 leading-snug">
+                      {ack.locked && ack.lockedUntil && status.category !== 'offline' ? (
+                        <span className="font-semibold text-rose-800 tabular-nums">
+                          Libera automáticamente a las {formatTimeShort(ack.lockedUntil)}
+                        </span>
+                      ) : (
+                        status.detail
+                      )}
+                    </p>
+                    {status.code === 'PROTECTION_DISABLED' && (
+                      <p className="text-[11px] text-amber-900 bg-amber-100/60 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                        Pedile al alumno revisar Protección adicional / Accesibilidad en Ajustes de Android.
+                      </p>
                     )}
-                  </p>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 pt-1.5 border-t border-slate-200/70">
-                    <span className="tabular-nums">Acuse: {ack.updatedAt ? formatRelativeTime(ack.updatedAt, nowTick) : 'ninguno'}</span>
-                    <span>Reloj: {timeQualityLabel(ack.quality)}</span>
-                  </div>
-                </article>
-              ))}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 pt-1.5 border-t border-slate-200/70">
+                      <span className="tabular-nums">
+                        Señal: {lastSeen ? formatRelativeTime(lastSeen, nowTick) : 'ninguna'}
+                        {ack.connected === true
+                          ? ' · En línea'
+                          : ack.connected === false && ack.deviceEnrolled
+                            ? ' · Desconectado'
+                            : ''}
+                      </span>
+                      <span>Reloj: {timeQualityLabel(ack.quality)}</span>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </>
         )}

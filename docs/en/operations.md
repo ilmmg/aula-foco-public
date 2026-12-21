@@ -57,36 +57,72 @@ Invoke-RestMethod -Method Post `
   -Body '{"schoolId":"escuela-demo","nonce":"nonce-16-characters"}'
 ```
 
-## Persistence
+## Persistence, environment, and pilot operations
+
+Environment variables:
 
 ```text
-AF_ENCRYPTION_KEY=<43 characters>
-AF_PEPPER_KEY=<43 characters>
+AF_ENCRYPTION_KEY=<43 base64url characters>
+AF_PEPPER_KEY=<43 base64url characters>
+AF_ADMIN_TOKEN=<43 base64url characters, required outside --dev>
+AF_REQUIRE_TLS=1       # rejects plain HTTP (426) except /health and sets HSTS
+AF_TRUST_PROXY=1       # reads X-Forwarded-For only behind a trusted proxy
+AF_LOG_JSON=1          # single-line structured JSON logs with requestId
+AF_CORS_ORIGINS=https://portal.example.org
 DB_PATH=./data/aulafoco.db
 PORT=3000
 ```
 
-Back up both keys separately from the database: without `AF_ENCRYPTION_KEY`, a
+Back up the keys separately from the database: without `AF_ENCRYPTION_KEY`, a
 database backup is useless because the school keys are sealed.
 
-Stop the service or use a consistent SQLite backup before copying the database:
+### Encrypted backups (WAL-safe)
 
 ```bash
-sqlite3 ./data/aulafoco.db ".backup './data/aulafoco.backup.db'"
+node scripts/backup-db.mjs backup ./data/aulafoco.db ./backups/af.enc "$AF_ENCRYPTION_KEY"
+node scripts/backup-db.mjs verify ./backups/af.enc "$AF_ENCRYPTION_KEY"
+node scripts/backup-db.mjs restore ./backups/af.enc ./data/aulafoco.restored.db "$AF_ENCRYPTION_KEY"
 ```
 
+Uses `VACUUM INTO`, AES-256-GCM (`AFBK1`), SHA-256 integrity, and SQLite
+`integrity_check`.
+
+### Load test
+
+```bash
+node scripts/load-test.mjs --devices 1000
+```
+
+### HTTPS/WSS reverse proxy (Caddy example)
+
+```caddyfile
+aulafoco.example.org {
+  reverse_proxy 127.0.0.1:3000
+}
+```
+
+### Android APK: dev vs release
+
+- `mobile/app.json` defaults `usesCleartextTraffic` to `false` (pilot/release
+  HTTPS/WSS only).
+- For LAN HTTP development builds only:
+  `AF_ALLOW_CLEARTEXT=1 npx expo prebuild --platform android --clean --no-install`
+  (`mobile/app.config.js`).
+- For pilots, sign the release APK with your own keystore **outside the repo**
+  (decision D5) and keep the same signing key across updates.
+
 For file-backed databases, the backend enables `WAL` mode and `busy_timeout = 5000`.
-The schema is created and migrated automatically on startup using `PRAGMA user_version`;
-schema changes must be tested on a copy and documented with the change.
+The schema is created and migrated automatically on startup using `PRAGMA user_version`
+(current version: `3`); schema changes must be tested on a copy and documented with the change.
 
 ## Updates
 
 1. Stop the service.
-2. Back up the database.
-3. Update the checkout and run `npm install`.
-4. Run `npm run check` in `core` and `backend`.
-5. Start the service and check `/health`.
-6. Verify database and roster access.
+2. Back up the database with `scripts/backup-db.mjs backup`.
+3. Update the checkout and run `npm run install:all`.
+4. Run `npm run check` and `npm test` at the repository root.
+5. Start the service and check `/health` (`schemaVersion: 3`, `ok: true`).
+6. Verify the audit chain via `GET /api/schools/:schoolId/audit`.
 
 Do not update a production database without a rollback strategy. The MVP has no
 reversible migrations or high availability.

@@ -13,7 +13,7 @@ export interface StoredKeyInfo {
   readonly kid: string;
 }
 
-export type KeyRole = 'guardian' | 'teacher' | 'device';
+export type KeyRole = 'guardian' | 'teacher' | 'device' | 'admin';
 
 export function base64urlEncode(buffer: ArrayBuffer | Uint8Array): string {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
@@ -117,41 +117,47 @@ export async function signJwsInBrowser(
   return `${signingInput}.${s}`;
 }
 
+export async function loadExistingRoleKey(role: KeyRole, keyId: string): Promise<StoredKeyInfo | null> {
+  const privKeyName = `af_priv_${role}_${keyId}`;
+  const pubKeyName = `af_pub_${role}_${keyId}`;
+  const privJson = localStorage.getItem(privKeyName);
+  const pubJson = localStorage.getItem(pubKeyName);
+  if (!privJson || !pubJson) return null;
+  try {
+    const privJwk = JSON.parse(privJson) as JsonWebKey;
+    const publicJwk = JSON.parse(pubJson) as EcPublicJwk;
+    const privateKey = await crypto.subtle.importKey(
+      'jwk',
+      privJwk,
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      true,
+      ['sign'],
+    );
+    const publicKey = await crypto.subtle.importKey(
+      'jwk',
+      publicJwk,
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      true,
+      ['verify'],
+    );
+    const kid = await jwkThumbprint(publicJwk);
+    return { keyPair: { privateKey, publicKey }, publicJwk, kid };
+  } catch (e) {
+    console.warn('Error cargando clave guardada:', e);
+    return null;
+  }
+}
+
 /**
  * Almacenamiento local de claves separado por rol para evitar colisiones si un tutor y un docente
  * comparten el mismo identificador.
  */
 export async function getOrCreateRoleKey(role: KeyRole, keyId: string): Promise<StoredKeyInfo> {
+  const existing = await loadExistingRoleKey(role, keyId);
+  if (existing) return existing;
+
   const privKeyName = `af_priv_${role}_${keyId}`;
   const pubKeyName = `af_pub_${role}_${keyId}`;
-  const privJson = localStorage.getItem(privKeyName);
-  const pubJson = localStorage.getItem(pubKeyName);
-
-  if (privJson && pubJson) {
-    try {
-      const privJwk = JSON.parse(privJson) as JsonWebKey;
-      const publicJwk = JSON.parse(pubJson) as EcPublicJwk;
-      const privateKey = await crypto.subtle.importKey(
-        'jwk',
-        privJwk,
-        { name: 'ECDSA', namedCurve: 'P-256' },
-        true,
-        ['sign'],
-      );
-      const publicKey = await crypto.subtle.importKey(
-        'jwk',
-        publicJwk,
-        { name: 'ECDSA', namedCurve: 'P-256' },
-        true,
-        ['verify'],
-      );
-      const kid = await jwkThumbprint(publicJwk);
-      return { keyPair: { privateKey, publicKey }, publicJwk, kid };
-    } catch (e) {
-      console.warn('Error cargando clave guardada, generando nueva:', e);
-    }
-  }
-
   const generated = await generateBrowserKeyPair();
   const exportedPriv = await crypto.subtle.exportKey('jwk', generated.keyPair.privateKey);
   localStorage.setItem(privKeyName, JSON.stringify(exportedPriv));

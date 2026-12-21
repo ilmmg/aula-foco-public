@@ -529,12 +529,17 @@
               <span>Mostrar notificación fija</span>
               <input id="toggle-notif-banner" type="checkbox" />
             </label>
+            <label class="check-item" style="grid-column: 1 / -1;">
+              <span>Protección adicional Device Admin (opcional · sin MDM)</span>
+              <input id="toggle-device-admin" type="checkbox" />
+            </label>
           </div>
 
           <div id="ctrl-enroll-box" class="divider-box" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
             <span class="muted">Pruebas rápidas de enrolamiento:</span>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button id="btn-fill-sample-qr" type="button" class="btn-primary-sm">Rellenar QR válido</button>
+              <button id="btn-fill-sample-qr" type="button" class="btn-primary-sm">Rellenar QR (HTTP dev)</button>
+              <button id="btn-fill-https-qr" type="button" class="btn-outline" style="padding:7px 11px;">Rellenar QR (HTTPS)</button>
               <button id="btn-sim-enroll-error" type="button" class="btn-outline" style="padding:7px 11px;">Simular error</button>
             </div>
           </div>
@@ -552,6 +557,7 @@
               <option value="NO_AUTHORIZATION">NO_AUTHORIZATION — Tus tutores todavía no autorizaron pausas.</option>
               <option value="REVOKED_BY_GUARDIAN">REVOKED_BY_GUARDIAN — Tu tutor se opuso a las pausas.</option>
               <option value="OUTSIDE_AUTHORIZED_WINDOW">OUTSIDE_AUTHORIZED_WINDOW — Fuera del horario autorizado.</option>
+              <option value="PROTECTION_DISABLED">PROTECTION_DISABLED — Protección adicional desactivada (avisa al docente).</option>
               <option value="LOCKED">LOCKED — Pausa de clase en curso (con accesibilidad apagada).</option>
             </select>
 
@@ -607,6 +613,7 @@
         NO_AUTHORIZATION: 'Tus tutores todavía no autorizaron pausas.',
         REVOKED_BY_GUARDIAN: 'Tu tutor se opuso a las pausas: tu teléfono queda libre.',
         OUTSIDE_AUTHORIZED_WINDOW: 'El docente pidió una pausa, pero estás fuera del horario que autorizó tu tutor.',
+        PROTECTION_DISABLED: 'La protección adicional o accesibilidad se desactivó. Tu docente recibe la alerta PROTECTION_DISABLED.',
       };
 
       const REASON_TITLE = {
@@ -619,6 +626,7 @@
         NO_AUTHORIZATION: 'Teléfono libre',
         REVOKED_BY_GUARDIAN: 'Teléfono libre',
         OUTSIDE_AUTHORIZED_WINDOW: 'Teléfono libre',
+        PROTECTION_DISABLED: 'Protección desactivada',
       };
 
       const TIME_QUALITY_META = {
@@ -640,7 +648,7 @@
         enroll: {
           source: 'EnrollmentScreen.tsx',
           title: 'Enrolamiento inicial por QR (válido 15 min)',
-          note: 'Primera pantalla del APK. Presenta el emblema oficial de Aula Foco, botón principal de escaneo con protección anti doble lectura y carga manual con validación de URL.',
+          note: 'Primera pantalla del APK. Presenta el emblema oficial de Aula Foco, escaneo QR anti doble lectura, carga manual y aviso visible cuando la URL usa HTTP sin cifrar (solo dev).',
         },
         scanner: {
           source: 'EnrollmentScreen.tsx (CameraView)',
@@ -659,13 +667,13 @@
         },
         step3: {
           source: 'OnboardingScreen.tsx (Paso 3/3)',
-          title: 'Notificaciones, batería y verificación final',
-          note: 'Muestra el estado de cada permiso recomendado, maneja el bloqueo permanente de notificaciones, incluye consejo para Xiaomi/Samsung y resumen X de 4 listos.',
+          title: 'Notificaciones, batería y Device Admin opcional',
+          note: 'Muestra el estado de cada permiso recomendado, maneja el bloqueo permanente de notificaciones, incluye la opción voluntaria de protección adicional (Device Admin, sin MDM) y resumen X de 4 listos.',
         },
         dashboard: {
           source: 'DashboardScreen.tsx',
           title: 'Panel principal del alumno',
-          note: 'Tarjeta principal de estado, estado real del WebSocket (conexión/sync/acuse), calidad real del reloj confiable (TimeQuality), checklist de protección, recordatorio de privacidad y alertas alcanzables si se apaga accesibilidad o se revoca el equipo.',
+          note: 'Tarjeta principal de estado, estado real del WebSocket, calidad del reloj confiable, alerta explícita PROTECTION_DISABLED, protección adicional opcional (Device Admin) y aviso HTTP sin cifrar (solo dev).',
         },
         lock: {
           source: 'LockScreen.tsx',
@@ -747,6 +755,7 @@
         android13: true,
         notificationsEnabled: false,
         batteryOptimizationIgnored: false,
+        deviceAdminEnabled: false,
         revoked: false,
         showNotifBanner: false,
         reason: 'NO_SESSION',
@@ -998,13 +1007,17 @@
         if (draft.valid) manualHead.appendChild(makeBadge(draft.hasUrl ? 'QR listo con servidor' : 'QR válido', 'ok'));
 
         let urlField;
+        const effectiveUrl = (draft.hasUrl && draft.url ? draft.url : state.serverUrl).trim();
+        const isPlainHttp = effectiveUrl.toLowerCase().startsWith('http://');
         if (draft.hasUrl && draft.url) {
           urlField = el('div', {
             display: 'flex', alignItems: 'center', gap: '8px', padding: '10px',
-            borderRadius: '10px', backgroundColor: th.tones.ok.bg, border: '1px solid ' + th.tones.ok.border,
+            borderRadius: '10px',
+            backgroundColor: isPlainHttp ? th.tones.warn.bg : th.tones.ok.bg,
+            border: '1px solid ' + (isPlainHttp ? th.tones.warn.border : th.tones.ok.border),
           });
-          urlField.appendChild(svgIcon(ICONS.check, th.tones.ok.dot, 15));
-          urlField.appendChild(el('span', { fontFamily: 'ui-monospace, Menlo, monospace', fontSize: '11.5px', color: th.tones.ok.text }, draft.url));
+          urlField.appendChild(svgIcon(isPlainHttp ? ICONS.alert : ICONS.check, isPlainHttp ? th.tones.warn.dot : th.tones.ok.dot, 15));
+          urlField.appendChild(el('span', { fontFamily: 'ui-monospace, Menlo, monospace', fontSize: '11.5px', color: isPlainHttp ? th.tones.warn.text : th.tones.ok.text }, draft.url));
         } else {
           const inp = document.createElement('input');
           inp.type = 'url';
@@ -1019,12 +1032,28 @@
           urlField = inp;
         }
 
+        const cardItems = [
+          manualHead,
+          el('div', { fontSize: '13px', color: th.textMuted, lineHeight: '19px' }, 'Pegá el texto del QR. Si no incluye la dirección del servidor escolar, completala abajo.'),
+          el('div', { fontSize: '11.5px', fontWeight: '600', color: th.textSubtle, marginBottom: '-6px' }, 'Texto del QR'),
+          ta,
+          el('div', { fontSize: '11.5px', fontWeight: '600', color: th.textSubtle, marginBottom: '-6px' }, draft.hasUrl ? 'Dirección del servidor (incluida en el QR)' : 'Dirección del servidor escolar'),
+          urlField,
+        ];
+        if (isPlainHttp) {
+          cardItems.push(makeBanner(
+            'warn',
+            'HTTP sin cifrar (solo dev)',
+            'Esta dirección no usa TLS/HTTPS. Usala únicamente en redes locales de prueba; en escuelas en producción exigí https:// y wss://.',
+          ));
+        }
         const btnText = makeButton('Enrolar con el texto', 'secondary', () => {
           state.enrollError = null;
           state.screen = 'step1';
           showToast('Enrolado con QR válido: avanza a Onboarding 1/3.');
           render();
         }, { disabled: !state.pastedQr.trim() });
+        cardItems.push(btnText);
 
         ta.addEventListener('input', (e) => {
           state.pastedQr = e.target.value;
@@ -1033,15 +1062,7 @@
           btnText.style.opacity = state.pastedQr.trim() ? '1' : '0.45';
         });
 
-        wrap.appendChild(makeCard([
-          manualHead,
-          el('div', { fontSize: '13px', color: th.textMuted, lineHeight: '19px' }, 'Pegá el texto del QR. Si no incluye la dirección del servidor escolar, completala abajo.'),
-          el('div', { fontSize: '11.5px', fontWeight: '600', color: th.textSubtle, marginBottom: '-6px' }, 'Texto del QR'),
-          ta,
-          el('div', { fontSize: '11.5px', fontWeight: '600', color: th.textSubtle, marginBottom: '-6px' }, draft.hasUrl ? 'Dirección del servidor (incluida en el QR)' : 'Dirección del servidor escolar'),
-          urlField,
-          btnText,
-        ]));
+        wrap.appendChild(makeCard(cardItems));
 
         wrap.appendChild(el('div', { fontSize: '11.5px', color: th.textSubtle, textAlign: 'center', lineHeight: '16px', padding: '0 8px' },
           'La clave de seguridad queda guardada dentro de tu teléfono. Aula Foco no guarda tu nombre en el servidor.'
@@ -1230,6 +1251,32 @@
           }, { disabled: state.batteryOptimizationIgnored }),
         ]));
 
+        const daHead = el('div', { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' });
+        const dal = el('div', { display: 'flex', alignItems: 'center', gap: '8px' });
+        dal.appendChild(svgIcon(ICONS.shield, th.text, 19));
+        dal.appendChild(el('div', { fontSize: '15px', fontWeight: '700', color: th.text }, 'Protección anti-desinstalación'));
+        daHead.appendChild(dal);
+        daHead.appendChild(makeBadge(state.deviceAdminEnabled ? 'Activa' : 'Opcional · sin MDM', state.deviceAdminEnabled ? 'ok' : 'muted'));
+        wrap.appendChild(makeCard([
+          daHead,
+          el('div', { fontSize: '13px', color: th.textMuted, lineHeight: '19px' }, 'Device Admin voluntario (sin perfil MDM). Si se desactiva después, tu docente ve el código PROTECTION_DISABLED.'),
+          makeButton(
+            state.deviceAdminEnabled ? 'Desactivar protección opcional' : 'Activar protección opcional',
+            state.deviceAdminEnabled ? 'secondary' : 'primary',
+            () => {
+              state.deviceAdminEnabled = !state.deviceAdminEnabled;
+              if (!state.deviceAdminEnabled) {
+                state.reason = 'PROTECTION_DISABLED';
+                showToast('Desactivado: se informa PROTECTION_DISABLED al docente.');
+              } else {
+                if (state.reason === 'PROTECTION_DISABLED') state.reason = 'NO_SESSION';
+                showToast('Device Admin opcional activado (sin MDM).');
+              }
+              render();
+            },
+          ),
+        ]));
+
         const vHead = el('div', { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' });
         vHead.appendChild(el('div', { fontSize: '15px', fontWeight: '700', color: th.text }, 'Verificación final'));
         vHead.appendChild(makeBadge(ready + ' de 4 listos', ready === 4 ? 'ok' : 'info'));
@@ -1239,6 +1286,7 @@
           makeCheckRow(state.accessibilityEnabled, 'Servicio de accesibilidad activo'),
           makeCheckRow(state.notificationsEnabled, 'Notificaciones permitidas'),
           makeCheckRow(state.batteryOptimizationIgnored, 'Sin optimización de batería'),
+          makeCheckRow(state.deviceAdminEnabled, 'Protección adicional (Device Admin · opcional)'),
         ]));
 
         const navRow = el('div', { display: 'flex', gap: '10px' });
@@ -1277,10 +1325,27 @@
           wrap.appendChild(makeBanner('warn', 'La pausa está desactivada', 'El servicio de accesibilidad está apagado. Tu docente ve este aviso en su panel.', btns));
         }
 
+        if (!state.revoked && state.reason === 'PROTECTION_DISABLED') {
+          wrap.appendChild(makeBanner(
+            'warn',
+            'PROTECTION_DISABLED · Protección desactivada',
+            'La protección adicional (Device Admin) o el servicio fue desactivado. Tu docente ve este código en tiempo real.',
+            [
+              makeButton('Reactivar protección', 'primary', () => {
+                state.deviceAdminEnabled = true;
+                state.reason = 'NO_SESSION';
+                showToast('Protección reactivada; vuelve a estado normal.');
+                render();
+              }, { icon: ICONS.shield }),
+            ],
+          ));
+        }
+
         const isLockedReason = state.reason === 'LOCKED';
-        const heroTone = state.revoked ? 'danger' : (!state.accessibilityEnabled ? 'warn' : (isLockedReason ? 'info' : (state.reason === 'NO_TRUSTED_TIME' ? 'warn' : 'ok')));
-        const heroBadge = state.revoked ? 'Sin vínculo' : (!state.accessibilityEnabled ? 'Protección pausada' : (isLockedReason ? 'Pausa activa' : (state.reason === 'NO_TRUSTED_TIME' ? 'Sincronizando' : 'Libre')));
-        const heroTitle = state.revoked ? 'Teléfono desvinculado' : (!state.accessibilityEnabled ? 'Accesibilidad desactivada' : REASON_TITLE[state.reason]);
+        const isProtDisabled = state.reason === 'PROTECTION_DISABLED';
+        const heroTone = state.revoked ? 'danger' : (!state.accessibilityEnabled || isProtDisabled ? 'warn' : (isLockedReason ? 'info' : (state.reason === 'NO_TRUSTED_TIME' ? 'warn' : 'ok')));
+        const heroBadge = state.revoked ? 'Sin vínculo' : (isProtDisabled ? 'PROTECTION_DISABLED' : (!state.accessibilityEnabled ? 'Protección pausada' : (isLockedReason ? 'Pausa activa' : (state.reason === 'NO_TRUSTED_TIME' ? 'Sincronizando' : 'Libre'))));
+        const heroTitle = state.revoked ? 'Teléfono desvinculado' : (isProtDisabled ? REASON_TITLE.PROTECTION_DISABLED : (!state.accessibilityEnabled ? 'Accesibilidad desactivada' : REASON_TITLE[state.reason]));
         const heroBody = state.revoked
           ? (isLockedReason
             ? 'La escuela enroló otro teléfono para este alumno. La pausa local ya recibida sigue vigente hasta las 11:30 y terminará sola; este teléfono no recibirá nuevas órdenes hasta volver a enrolarse.'
@@ -1297,7 +1362,7 @@
           backgroundColor: hc.bg, border: '1px solid ' + hc.border,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
         });
-        heroIcon.appendChild(svgIcon(state.revoked || !state.accessibilityEnabled ? ICONS.alert : (isLockedReason ? ICONS.lock : ICONS.shield), hc.dot, 20));
+        heroIcon.appendChild(svgIcon(state.revoked || !state.accessibilityEnabled || isProtDisabled ? ICONS.alert : (isLockedReason ? ICONS.lock : ICONS.shield), hc.dot, 20));
         heroTop.appendChild(heroIcon);
 
         const heroChildren = [
@@ -1354,7 +1419,23 @@
             makeCheckRow(state.accessibilityEnabled, 'Servicio de accesibilidad', state.accessibilityEnabled ? 'Activo en segundo plano.' : 'Necesario para mostrar la pausa.'),
             makeCheckRow(state.notificationsEnabled, 'Notificaciones', state.notificationsEnabled ? 'Aviso fijo habilitado.' : 'Recomendado para ver cuándo protege.'),
             makeCheckRow(state.batteryOptimizationIgnored, 'Batería sin restricción', state.batteryOptimizationIgnored ? 'Android no cerrará la protección.' : 'Evita cierres automáticos en segundo plano.'),
+            makeCheckRow(state.deviceAdminEnabled, 'Protección anti-desinstalación (opcional)', state.deviceAdminEnabled ? 'Device Admin activo (sin perfil MDM).' : 'Voluntaria. Si se desactiva avisa PROTECTION_DISABLED.'),
           ];
+          items.push(makeButton(
+            state.deviceAdminEnabled ? 'Desactivar Device Admin opcional' : 'Activar Device Admin opcional',
+            'secondary',
+            () => {
+              state.deviceAdminEnabled = !state.deviceAdminEnabled;
+              if (!state.deviceAdminEnabled) {
+                state.reason = 'PROTECTION_DISABLED';
+                showToast('Desactivado: informa PROTECTION_DISABLED al docente.');
+              } else {
+                if (state.reason === 'PROTECTION_DISABLED') state.reason = 'NO_SESSION';
+                showToast('Device Admin opcional activado.');
+              }
+              render();
+            },
+          ));
           if (ready < 4) {
             items.push(makeButton('Revisar configuración', 'secondary', () => { state.screen = state.accessibilityEnabled ? 'step3' : 'step2'; render(); }, { icon: ICONS.gear }));
           }
@@ -1377,16 +1458,26 @@
           box.appendChild(el('span', { fontFamily: 'ui-monospace, Menlo, monospace', fontSize: '12px', color: th.text, wordBreak: 'break-all' }, val));
           return box;
         };
+        const displayedUrl = (state.serverUrl || 'http://192.0.2.10:5173').trim();
+        const isDashHttp = displayedUrl.toLowerCase().startsWith('http://');
         const pair = el('div', { display: 'flex', gap: '14px' });
         pair.appendChild(infoRow('Escuela', 'escuela-demo'));
         pair.appendChild(infoRow('Código de alumno', 'sY3M_dmjdvIf…'));
-        wrap.appendChild(makeCard([
+        const enrollItems = [
           el('div', { fontSize: '11.5px', fontWeight: '700', letterSpacing: '0.7px', color: th.textSubtle }, 'ENROLAMIENTO'),
           pair,
           infoRow('Clave del teléfono', '9c4e1b8a2f70d315a8e2…'),
-          infoRow('Servidor escolar', 'http://192.0.2.10:5173'),
-          makeButton('Volver a enrolar con otro QR', 'ghost', () => { state.screen = 'enroll'; render(); }),
-        ]));
+          infoRow('Servidor escolar', displayedUrl),
+        ];
+        if (isDashHttp) {
+          enrollItems.push(makeBanner(
+            'warn',
+            'HTTP sin cifrar (solo dev)',
+            'Conexión en texto plano solo para pruebas locales. En producción usá HTTPS/WSS.',
+          ));
+        }
+        enrollItems.push(makeButton('Volver a enrolar con otro QR', 'ghost', () => { state.screen = 'enroll'; render(); }));
+        wrap.appendChild(makeCard(enrollItems));
 
         return wrap;
       }
@@ -1526,6 +1617,7 @@
         document.getElementById('toggle-android13').checked = state.android13;
         document.getElementById('toggle-notifications').checked = state.notificationsEnabled;
         document.getElementById('toggle-battery').checked = state.batteryOptimizationIgnored;
+        document.getElementById('toggle-device-admin').checked = state.deviceAdminEnabled;
         document.getElementById('toggle-revoked').checked = state.revoked;
         document.getElementById('toggle-notif-banner').checked = state.showNotifBanner;
         document.getElementById('select-reason').value = state.reason;
@@ -1557,6 +1649,16 @@
       document.getElementById('toggle-android13').addEventListener('change', (e) => { state.android13 = e.target.checked; render(); });
       document.getElementById('toggle-notifications').addEventListener('change', (e) => { state.notificationsEnabled = e.target.checked; render(); });
       document.getElementById('toggle-battery').addEventListener('change', (e) => { state.batteryOptimizationIgnored = e.target.checked; render(); });
+      document.getElementById('toggle-device-admin').addEventListener('change', (e) => {
+        state.deviceAdminEnabled = e.target.checked;
+        if (!e.target.checked) {
+          state.reason = 'PROTECTION_DISABLED';
+          showToast('Device Admin desactivado: alerta PROTECTION_DISABLED.');
+        } else if (state.reason === 'PROTECTION_DISABLED') {
+          state.reason = 'NO_SESSION';
+        }
+        render();
+      });
       document.getElementById('toggle-revoked').addEventListener('change', (e) => { state.revoked = e.target.checked; render(); });
       document.getElementById('toggle-notif-banner').addEventListener('change', (e) => { state.showNotifBanner = e.target.checked; render(); });
       document.getElementById('select-reason').addEventListener('change', (e) => { state.reason = e.target.value; render(); });
@@ -1574,7 +1676,21 @@
         });
         state.serverUrl = 'http://192.0.2.10:5173';
         render();
-        showToast('QR de ejemplo válido (32 caracteres y URL incluida).');
+        showToast('QR dev con HTTP sin cifrar (muestra aviso solo dev).');
+      });
+
+      document.getElementById('btn-fill-https-qr').addEventListener('click', () => {
+        state.enrollError = null;
+        state.pastedQr = JSON.stringify({
+          v: 1,
+          schoolId: 'escuela-demo',
+          studentId: 'sY3M_dmjdvIcfcDkr2cbSlg',
+          ticket: SAMPLE_TICKET,
+          url: 'https://escuela.aulafoco.example',
+        });
+        state.serverUrl = 'https://escuela.aulafoco.example';
+        render();
+        showToast('QR de producción con HTTPS cifrado.');
       });
 
       document.getElementById('btn-sim-enroll-error').addEventListener('click', () => {
@@ -1594,6 +1710,7 @@
         state.android13 = true;
         state.notificationsEnabled = false;
         state.batteryOptimizationIgnored = false;
+        state.deviceAdminEnabled = false;
         state.revoked = false;
         state.showNotifBanner = false;
         state.reason = 'NO_SESSION';

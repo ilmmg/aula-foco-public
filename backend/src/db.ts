@@ -13,6 +13,14 @@ import { migrate } from './migrate.ts';
 import { open, seal, type Secrets } from './crypto/secrets.ts';
 import { studentPseudonym } from './crypto/pseudonym.ts';
 import { b64uEncode } from '../../core/src/base64url.ts';
+import {
+  computeAuditEntryHash,
+  GENESIS_HASH,
+  hashPayload,
+  type AuditEntry,
+  type AuditInput,
+  type AuditVerification,
+} from './audit.ts';
 import type {
   ClassroomRosterPayload,
   EcPublicJwk,
@@ -24,6 +32,8 @@ export function hashSecret(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('base64url');
 }
 
+export type OperatorRole = 'guardian' | 'teacher' | 'admin';
+
 export interface StudentRecord {
   readonly studentId: string;
   readonly schoolId: string;
@@ -32,11 +42,11 @@ export interface StudentRecord {
 }
 
 export interface OperatorSession {
-  readonly role: 'guardian' | 'teacher';
+  readonly role: OperatorRole;
   readonly schoolId: string;
-  /** studentId para un tutor, classroomId para un docente. */
+  /** studentId para un tutor, classroomId para un docente, schoolId para un administrador de escuela. */
   readonly scopeId: string;
-  /** gid o tid. */
+  /** gid, tid o adminId. */
   readonly subjectId: string;
   readonly expiresAt: number;
 }
@@ -507,8 +517,53 @@ export class Database {
     return rows.map((r) => r.signed_jws as string);
   }
 
-  // --- SESIONES DE TUTORES Y DOCENTES ---
-  createOperatorSession(role: 'guardian' | 'teacher', schoolId: string, scopeId: string, subjectId: string): { token: string; expiresAt: number } {
+  // --- ADMINISTRADORES DE ESCUELA ---
+  setSchoolAdmin(schoolId: string, adminId: string, publicJwk: EcPublicJwk, status: 'active' | 'suspended' = 'active') {
+    if (!this.getSchool(schoolId)) throw new NotFoundError(`Escuela no encontrada: ${schoolId}`);
+    const existing = this.db
+      .prepare(`SELECT admin_id, public_jwk FROM school_admins WHERE school_id = ?`)
+      .all(schoolId) as Array<{ admin_id: string; public_jwk: string }>;
+    const keyFp = `${publicJwk.x}.${publicJwk.y}`;
+    for (const row of existing) {
+      if (row.admin_id === adminId) continue;
+      const other = JSON.parse(row.public_jwk) as EcPublicJwk;
+      if (`${other.x}.${other.y}` === keyFp) {
+        throw new ConflictError('Otro administrador de la misma escuela ya usa esa clave pública');
+      }
+    }
+    this.db
+      .prepare(`
+        INSERT INTO school_admins (school_id, admin_id, public_jwk, status, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(school_id, admin_id) DO UPDATE SET
+          public_jwk = excluded.public_jwk,
+          status = excluded.status
+      `)
+      .run(schoolId, adminId, JSON.stringify(publicJwk), status, Date.now());
+  }
+
+  getSchoolAdminKey(schoolId: string, adminId: string): EcPublicJwk | null {
+    const row = this.db
+      .prepare(`SELECT public_jwk, status FROM school_admins WHERE school_id = ? AND admin_id = ?`)
+      .get(schoolId, adminId) as { public_jwk: string; status: string } | undefined;
+    if (!row || row.status !== 'active') return null;
+    return JSON.parse(row.public_jwk) as EcPublicJwk;
+  }
+
+  listSchoolAdmins(schoolId: string): Array<{ adminId: string; status: 'active' | 'suspended'; publicJwk: EcPublicJwk; createdAt: number }> {
+    const rows = this.db
+      .prepare(`SELECT admin_id, public_jwk, status, created_at FROM school_admins WHERE school_id = ? ORDER BY admin_id ASC`)
+      .all(schoolId) as Array<{ admin_id: string; public_jwk: string; status: 'active' | 'suspended'; created_at: number }>;
+    return rows.map((r) => ({
+      adminId: r.admin_id,
+      status: r.status,
+      publicJwk: JSON.parse(r.public_jwk) as EcPublicJwk,
+      createdAt: r.created_at,
+    }));
+  }
+
+  // --- SESIONES DE TUTORES, DOCENTES Y ADMINISTRADORES ---
+  createOperatorSession(role: OperatorRole, schoolId: string, scopeId: string, subjectId: string): { token: string; expiresAt: number } {
     const token = b64uEncode(randomBytes(32));
     const now = Date.now();
     const expiresAt = now + OPERATOR_SESSION_TTL_MS;
@@ -525,12 +580,154 @@ export class Database {
       .get(hashSecret(token)) as Record<string, unknown> | undefined;
     if (!row || (row.expires_at as number) <= Date.now()) return null;
     return {
-      role: row.role as 'guardian' | 'teacher',
+      role: row.role as OperatorRole,
       schoolId: row.school_id as string,
       scopeId: row.scope_id as string,
       subjectId: row.subject_id as string,
       expiresAt: row.expires_at as number,
     };
+  }
+
+  // --- AUDITORÍA ENCADENADA ---
+  appendAudit(input: AuditInput): AuditEntry {
+    const createdAt = input.createdAt ?? Date.now();
+    const targetId = input.targetId ?? null;
+    const payloadHash = hashPayload(input.payload ?? null);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const prev = this.db.prepare(`SELECT entry_hash FROM audit_log ORDER BY seq DESC LIMIT 1`).get() as { entry_hash: string } | undefined;
+      const prevHash = prev?.entry_hash ?? GENESIS_HASH;
+      const res = this.db
+        .prepare(`
+          INSERT INTO audit_log (school_id, actor_role, actor_id, action, target_id, payload_hash, prev_hash, entry_hash, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(input.schoolId, input.actorRole, input.actorId, input.action, targetId, payloadHash, prevHash, '', createdAt);
+      const seq = Number(res.lastInsertRowid);
+      const entryHash = computeAuditEntryHash({
+        seq,
+        schoolId: input.schoolId,
+        actorRole: input.actorRole,
+        actorId: input.actorId,
+        action: input.action,
+        targetId,
+        payloadHash,
+        prevHash,
+        createdAt,
+      });
+      this.db.prepare(`UPDATE audit_log SET entry_hash = ? WHERE seq = ?`).run(entryHash, seq);
+      this.db.exec('COMMIT');
+      return {
+        seq,
+        schoolId: input.schoolId,
+        actorRole: input.actorRole,
+        actorId: input.actorId,
+        action: input.action,
+        targetId,
+        payloadHash,
+        prevHash,
+        entryHash,
+        createdAt,
+      };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  private toAuditEntry(r: Record<string, unknown>): AuditEntry {
+    return {
+      seq: r.seq as number,
+      schoolId: r.school_id as string,
+      actorRole: r.actor_role as string,
+      actorId: r.actor_id as string,
+      action: r.action as string,
+      targetId: (r.target_id as string | null) ?? null,
+      payloadHash: r.payload_hash as string,
+      prevHash: r.prev_hash as string,
+      entryHash: r.entry_hash as string,
+      createdAt: r.created_at as number,
+    };
+  }
+
+  listAudit(schoolId: string, limit = 100): AuditEntry[] {
+    const clamped = Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.trunc(limit))) : 100;
+    const rows = this.db
+      .prepare(`
+        SELECT seq, school_id, actor_role, actor_id, action, target_id, payload_hash, prev_hash, entry_hash, created_at
+        FROM audit_log
+        WHERE school_id = ?
+        ORDER BY seq DESC
+        LIMIT ?
+      `)
+      .all(schoolId, clamped) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.toAuditEntry(r));
+  }
+
+  verifyAuditChain(): AuditVerification {
+    const rows = this.db
+      .prepare(`
+        SELECT seq, school_id, actor_role, actor_id, action, target_id, payload_hash, prev_hash, entry_hash, created_at
+        FROM audit_log
+        ORDER BY seq ASC
+      `)
+      .all() as Array<Record<string, unknown>>;
+    let expectedPrev = GENESIS_HASH;
+    for (const row of rows) {
+      const entry = this.toAuditEntry(row);
+      const recomputed = computeAuditEntryHash({
+        seq: entry.seq,
+        schoolId: entry.schoolId,
+        actorRole: entry.actorRole,
+        actorId: entry.actorId,
+        action: entry.action,
+        targetId: entry.targetId,
+        payloadHash: entry.payloadHash,
+        prevHash: entry.prevHash,
+        createdAt: entry.createdAt,
+      });
+      if (entry.prevHash !== expectedPrev || entry.entryHash !== recomputed) {
+        return { valid: false, total: rows.length, brokenAtSeq: entry.seq };
+      }
+      expectedPrev = entry.entryHash;
+    }
+    return { valid: true, total: rows.length, brokenAtSeq: null };
+  }
+
+  // --- SALUD Y SESIONES DE BLOQUEO ---
+  healthCheck(): { ok: boolean; schemaVersion: number } {
+    try {
+      const ping = this.db.prepare('SELECT 1 AS ok').get() as { ok: number } | undefined;
+      const ver = this.db.prepare('PRAGMA user_version').get() as { user_version: number } | undefined;
+      return { ok: ping?.ok === 1, schemaVersion: ver?.user_version ?? 0 };
+    } catch {
+      return { ok: false, schemaVersion: 0 };
+    }
+  }
+
+  hasActiveLockSession(schoolId: string, classroomId: string, now = Date.now()): boolean {
+    const row = this.db
+      .prepare(`
+        SELECT 1
+        FROM commands l
+        WHERE l.school_id = ?
+          AND l.classroom_id = ?
+          AND l.action = 'lock'
+          AND l.exp IS NOT NULL
+          AND l.exp > ?
+          AND NOT EXISTS (
+            SELECT 1
+            FROM commands u
+            WHERE u.school_id = l.school_id
+              AND u.classroom_id = l.classroom_id
+              AND u.session_id = l.session_id
+              AND u.action = 'unlock'
+              AND u.iat >= l.iat
+          )
+        LIMIT 1
+      `)
+      .get(schoolId, classroomId, now);
+    return Boolean(row);
   }
 
   // --- ACUSES ---

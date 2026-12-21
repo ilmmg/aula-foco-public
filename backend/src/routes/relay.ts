@@ -51,6 +51,14 @@ export function relayRouter({ db, hub }: AppContext) {
         return c.json({ ok: false, error: 'Firma inválida para la clave registrada del tutor' }, 403);
       }
       const saved = db.saveGuardianStatement(p.schoolId, p.studentId, p.gid, p.seq, kind, rawToken as string);
+      db.appendAudit({
+        schoolId: p.schoolId,
+        actorRole: 'guardian',
+        actorId: op.subjectId,
+        action: 'relay.guardian_statement',
+        targetId: p.studentId,
+        payload: { kind, studentId: p.studentId, gid: p.gid, seq: p.seq, saved },
+      });
       if (saved) hub.broadcastToStudent(p.schoolId, p.studentId, rawToken as string);
       return c.json({ ok: true });
     });
@@ -87,6 +95,20 @@ export function relayRouter({ db, hub }: AppContext) {
       if (err instanceof ConflictError) return c.json({ ok: false, error: err.message }, 409);
       throw err;
     }
+    db.appendAudit({
+      schoolId: p.schoolId,
+      actorRole: 'teacher',
+      actorId: op.subjectId,
+      action: 'relay.command',
+      targetId: p.cmdId,
+      payload: {
+        cmdId: p.cmdId,
+        classroomId: p.classroomId,
+        tid: p.tid,
+        sessionId: p.sessionId,
+        action: p.action,
+      },
+    });
     hub.broadcastToClassroom(p.schoolId, p.classroomId, rawToken as string);
     return c.json({ ok: true });
   });

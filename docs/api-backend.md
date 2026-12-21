@@ -15,11 +15,11 @@ transportan como cadenas opacas.
 | Teléfono del alumno | Par P-256 propio; responde un desafío firmado al abrir el WebSocket | `POST /api/enroll`, `/ws` |
 | Tutor | Su par ES256 registrado; sesión por desafío firmado | `POST /api/grants`, `POST /api/revocations` |
 | Docente | Su par ES256 registrado; sesión por desafío firmado | `POST /api/commands`, `GET …/status` |
-| Escuela (administración) | **Ninguna en el MVP** | Altas de escuelas, alumnos, aulas, tutores, docentes y tickets |
+| Escuela (administración) | `AF_ADMIN_TOKEN` (instancia) o sesión ES256 `role: "admin"` limitada por `schoolId` (en `--dev` sin token queda abierto) | Altas de escuelas, alumnos, aulas, tutores, docentes, admins, tickets y auditoría |
 
-> **Seguridad:** los endpoints de administración siguen sin autenticación. No
-> deben publicarse en Internet: usarlos solo desde la red de la escuela o detrás
-> de un proxy con acceso restringido.
+> **Seguridad:** fuera de `--dev`, el servidor exige `AF_ADMIN_TOKEN` al
+> arrancar y bloquea las rutas de administración sin credencial (`401` / `403`).
+> En producción, publicar siempre detrás de HTTPS/WSS (`AF_REQUIRE_TLS=1`).
 
 ## Sin datos personales
 
@@ -34,8 +34,18 @@ escuela, el docente o el tutor, en un archivo local de alias.
 ### `GET /health`
 
 ```json
-{ "ok": true, "timestamp": 1730000000000, "service": "aulafoco-backend" }
+{
+  "ok": true,
+  "timestamp": 1730000000000,
+  "service": "aulafoco-backend",
+  "schemaVersion": 3,
+  "connectedDevices": 0,
+  "adminAuthEnabled": true,
+  "tlsRequired": true
+}
 ```
+
+Devuelve `503` si falla la verificación de SQLite.
 
 ## Escuelas
 
@@ -47,14 +57,60 @@ escuela, el docente o el tutor, en un archivo local de alias.
 
 ### `POST /api/schools`
 
-Body: `{ "id": "escuela-1", "name": "Escuela 1" }`. Devuelve la escuela y sus
-claves públicas. Si ya existe, conserva la existente. El nombre de la escuela es
-un rótulo institucional, no un dato personal.
+Exige `Authorization: Bearer <AF_ADMIN_TOKEN>` fuera de `--dev`. Body:
+`{ "id": "escuela-1", "name": "Escuela 1" }`. Devuelve la escuela y sus claves
+públicas. Si ya existe, conserva la existente. El nombre de la escuela es un
+rótulo institucional, no un dato personal.
 
 ### `GET /api/schools/:id`
 
 Devuelve nombre, JWK públicos y `schoolKid`/`timeKid`. Nunca expone las claves
 privadas, que además están selladas en la base con `AF_ENCRYPTION_KEY`.
+
+## Administración escolar y auditoría
+
+Exigen `Authorization: Bearer <AF_ADMIN_TOKEN>` o una sesión ES256
+`role: "admin"` correspondiente al mismo `:schoolId` (otro `schoolId` responde
+`403`).
+
+### `GET /api/schools/:schoolId/admins`
+
+```json
+{
+  "ok": true,
+  "admins": [{ "adminId": "adm-1", "status": "active", "publicJwk": { "kty": "EC", "crv": "P-256", "x": "…", "y": "…" }, "createdAt": 1730000000000 }]
+}
+```
+
+### `POST /api/schools/:schoolId/admins`
+
+Body: `{ "adminId": "adm-1", "publicJwk": { … }, "status": "active" }`.
+Registra o actualiza un administrador escolar (`active` | `suspended`) y
+registra `admin.register` en la auditoría.
+
+### `GET /api/schools/:schoolId/audit?limit=50`
+
+Devuelve los últimos eventos de la cadena de auditoría SHA-256 (`limit` entre
+`1` y `500`, sin PII ni tokens crudos) y el estado de verificación global:
+
+```json
+{
+  "ok": true,
+  "chain": { "valid": true, "total": 11, "brokenAtSeq": null },
+  "entries": [{
+    "seq": 11,
+    "schoolId": "escuela-demo",
+    "actorRole": "teacher",
+    "actorId": "docente-1",
+    "action": "relay.command",
+    "targetId": "cmd-1",
+    "payloadHash": "…",
+    "prevHash": "…",
+    "entryHash": "…",
+    "createdAt": 1730000000000
+  }]
+}
+```
 
 ## Alumnos y enrolamiento
 
@@ -178,10 +234,13 @@ Devuelve el token firmado más reciente del aula.
 ### `GET /api/schools/:schoolId/classrooms/:classroomId/status`
 
 Requiere la sesión de un **docente de esa aula** (`Authorization: Bearer …`).
+Incluye la evaluación de heartbeat del servidor (`noSignalThresholdMs = 120000`).
 
 ```json
 {
   "ok": true,
+  "sessionActive": true,
+  "noSignalThresholdMs": 120000,
   "acks": [{
     "studentId": "s…",
     "deviceEnrolled": true,
@@ -189,14 +248,20 @@ Requiere la sesión de un **docente de esa aula** (`Authorization: Bearer …`).
     "reason": "LOCKED",
     "lockedUntil": 1730003600000,
     "quality": "synced",
-    "updatedAt": 1730000000000
+    "updatedAt": 1730000000000,
+    "connected": true,
+    "lastSeenAt": 1730000000000,
+    "signal": "active",
+    "noSignal": false
   }]
 }
 ```
 
-`locked` es `null` si el teléfono todavía no mandó ningún acuse.
+`locked` es `null` si el teléfono todavía no mandó ningún acuse. `signal` es
+`"active"`, `"no_signal"` (enrolado sin acuse ni actividad WS por más de 2 min)
+o `"unenrolled"`.
 
-## Sesiones de tutores y docentes
+## Sesiones de tutores, docentes y administradores
 
 ### `POST /api/auth/challenge`
 
@@ -213,8 +278,8 @@ El desafío vale 60 segundos y se puede usar una sola vez.
   "challengeId": "…",
   "role": "guardian",
   "schoolId": "escuela-demo",
-  "scopeId": "<studentId si es tutor, classroomId si es docente>",
-  "subjectId": "<gid o tid>",
+  "scopeId": "<studentId si es tutor, classroomId si es docente, schoolId si es admin>",
+  "subjectId": "<gid, tid o adminId>",
   "sig": "<firma ES256 r||s de af-operator-auth:v1:<nonce>:<role>:<schoolId>:<scopeId>:<subjectId>>"
 }
 ```
@@ -223,10 +288,10 @@ El desafío vale 60 segundos y se puede usar una sola vez.
 { "ok": true, "token": "<43 caracteres>", "expiresAt": 1730043200000 }
 ```
 
-La firma se verifica con la clave registrada del tutor o docente. Si no existe
-o la firma falla, la respuesta es la misma: `403 Credenciales inválidas`. La
-sesión dura 12 horas, queda atada a rol, escuela, alcance y sujeto, y el
-servidor guarda solo el hash del token.
+La firma se verifica con la clave registrada del tutor, docente o administrador
+escolar. Si no existe o la firma falla, la respuesta es la misma:
+`403 Credenciales inválidas`. La sesión dura 12 horas, queda atada a rol,
+escuela, alcance y sujeto, y el servidor guarda solo el hash del token.
 
 ## Hora
 

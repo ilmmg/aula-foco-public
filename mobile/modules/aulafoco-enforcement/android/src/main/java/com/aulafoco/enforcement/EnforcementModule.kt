@@ -1,5 +1,7 @@
 package com.aulafoco.enforcement
 
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -21,13 +23,15 @@ class EnforcementModule : Module() {
 
     private val listener: (Decision) -> Unit = { d -> decisionMap(d)?.let { sendEvent("onDecision", it) } }
     private val statusListener: (EngineStore.StatusUpdate) -> Unit = { update ->
-        sendEvent(
-            "onStatusChanged",
-            mapOf(
-                "revoked" to update.revoked,
-                "connection" to connectionMap(update.connection),
-            ),
+        val payload = mutableMapOf<String, Any?>(
+            "revoked" to update.revoked,
+            "connection" to connectionMap(update.connection),
         )
+        appContext.reactContext?.let { ctx ->
+            payload["deviceAdminEnabled"] = Platform.isDeviceAdminActive(ctx)
+            payload["protectionDisabled"] = Platform.isProtectionDisabled(ctx)
+        }
+        sendEvent("onStatusChanged", payload)
     }
     private val revokedListener: () -> Unit = {
         sendEvent("onRevoked", mapOf("revoked" to true))
@@ -67,6 +71,8 @@ class EnforcementModule : Module() {
             "accessibilityEnabled" to Platform.isAccessibilityEnabled(ctx),
             "batteryOptimizationIgnored" to Platform.isBatteryOptimizationIgnored(ctx),
             "notificationsEnabled" to Platform.areNotificationsEnabled(ctx),
+            "deviceAdminEnabled" to Platform.isDeviceAdminActive(ctx),
+            "protectionDisabled" to Platform.isProtectionDisabled(ctx),
             "connection" to connectionMap(resolvedConnection),
             "decision" to decisionMap(if (enrollment != null) EngineStore.decide() else null),
         )
@@ -146,6 +152,29 @@ class EnforcementModule : Module() {
 
         Function("requestIgnoreBatteryOptimizations") {
             open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+        }
+
+        Function("requestDeviceAdmin") {
+            try {
+                val activity = appContext.currentActivity?.takeUnless { it.isFinishing || it.isDestroyed }
+                val targetContext = activity ?: context
+                val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(
+                        DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                        ComponentName(targetContext, AulaFocoDeviceAdminReceiver::class.java),
+                    )
+                    .putExtra(
+                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        targetContext.getString(R.string.aulafoco_device_admin_add_explanation),
+                    )
+                if (activity == null) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                targetContext.startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 }

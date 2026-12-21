@@ -6,6 +6,7 @@ import {
   getConnectionMeta,
   getPermissionSummary,
   getTimeQualityMeta,
+  PROTECTION_DISABLED_TEXT,
   shortId,
 } from '../format.ts';
 import {
@@ -208,6 +209,29 @@ export function DashboardScreen({
         </Banner>
       )}
 
+      {!status.revoked && status.protectionDisabled === true && (
+        <Banner
+          theme={theme}
+          tone="warn"
+          title="Protección desactivada"
+          body={PROTECTION_DISABLED_TEXT}
+          icon={<AlertIcon color={theme.tones.warn.dot} size={20} />}
+        >
+          <AppButton
+            theme={theme}
+            variant="primary"
+            label="Reactivar protección"
+            icon={<ShieldIcon color={theme.primaryText} size={18} />}
+            onPress={() =>
+              openSettings(
+                () => enforcement.requestDeviceAdmin(),
+                'Abrí Ajustes → Seguridad → Apps de administración del dispositivo → Aula Foco.',
+              )
+            }
+          />
+        </Banner>
+      )}
+
       {/* Tarjeta principal de estado */}
       <Card
         theme={theme}
@@ -335,6 +359,59 @@ export function DashboardScreen({
               label="Batería sin restricción"
               detail={status.batteryOptimizationIgnored ? 'Android no cerrará la protección.' : 'Evita cierres automáticos en segundo plano.'}
             />
+          </View>
+          <View
+            style={{
+              borderTopWidth: 1,
+              borderTopColor: theme.border,
+              paddingTop: spacing.md,
+              gap: spacing.sm,
+            }}
+          >
+            <View style={[shared.rowBetween, { gap: spacing.sm }]}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[typography.bodyStrong, { color: theme.text }]}>
+                  Protección contra desinstalación (opcional)
+                </Text>
+                <Text style={[typography.caption, { color: theme.textSubtle }]}>
+                  {status.deviceAdminEnabled
+                    ? 'Activa. Evita desinstalar la app por error durante la clase.'
+                    : status.protectionDisabled
+                      ? 'Desactivada. Tu docente ve PROTECTION_DISABLED.'
+                      : 'Voluntaria. No borra datos ni cambia tu bloqueo.'}
+                </Text>
+              </View>
+              <Badge
+                theme={theme}
+                tone={
+                  status.deviceAdminEnabled
+                    ? 'ok'
+                    : status.protectionDisabled
+                      ? 'warn'
+                      : 'muted'
+                }
+                label={
+                  status.deviceAdminEnabled
+                    ? 'Activa'
+                    : status.protectionDisabled
+                      ? 'Desactivada'
+                      : 'Opcional'
+                }
+              />
+            </View>
+            {!status.deviceAdminEnabled && (
+              <AppButton
+                theme={theme}
+                variant="secondary"
+                label={status.protectionDisabled ? 'Reactivar protección' : 'Activar (opcional)'}
+                onPress={() =>
+                  openSettings(
+                    () => enforcement.requestDeviceAdmin(),
+                    'Abrí Ajustes → Seguridad → Apps de administración del dispositivo → Aula Foco.',
+                  )
+                }
+              />
+            )}
           </View>
           {!summary.allReady && (
             <AppButton

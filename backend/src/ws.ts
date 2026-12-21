@@ -12,11 +12,14 @@ interface DeviceClient {
   readonly studentId: string;
   readonly schoolId: string;
   readonly messages: TokenBuckets;
+  lastSeenAt: number;
 }
 
 export interface HubOptions {
   /** Tiempo para responder el desafío antes de cerrar con 4003. */
   readonly authTimeoutMs?: number;
+  /** Lee la primera IP de X-Forwarded-For solo si se ejecuta detrás de un proxy confiable. */
+  readonly trustProxy?: boolean;
 }
 
 function studentKey(schoolId: string, studentId: string) {
@@ -29,11 +32,13 @@ export class WebSocketHub {
   private clientsByStudent = new Map<string, DeviceClient>();
   private connectionsPerIp = new TokenBuckets({ capacity: 20, refillPerSecond: 0.5 });
   private readonly authTimeoutMs: number;
+  private readonly trustProxy: boolean;
   private readonly db: Database;
 
   constructor(db: Database, options: HubOptions = {}) {
     this.db = db;
     this.authTimeoutMs = options.authTimeoutMs ?? 10_000;
+    this.trustProxy = Boolean(options.trustProxy);
   }
 
   init(server: Server) {
@@ -52,7 +57,9 @@ export class WebSocketHub {
   }
 
   private handleConnection(ws: WebSocket, req: IncomingMessage) {
-    const ip = req.socket.remoteAddress ?? 'unknown';
+    const forwarded = this.trustProxy ? req.headers['x-forwarded-for'] : undefined;
+    const firstForwarded = typeof forwarded === 'string' ? forwarded.split(',')[0]?.trim() : undefined;
+    const ip = firstForwarded || req.socket.remoteAddress || 'unknown';
     if (!this.connectionsPerIp.take(ip)) {
       ws.close(CLOSE.RATE_LIMITED, 'Demasiadas conexiones');
       return;
@@ -91,6 +98,7 @@ export class WebSocketHub {
           studentId: student.studentId,
           schoolId: student.schoolId,
           messages: new TokenBuckets({ capacity: 20, refillPerSecond: 1 }),
+          lastSeenAt: Date.now(),
         };
         const key = studentKey(client.schoolId, client.studentId);
         const previous = this.clientsByStudent.get(key);
@@ -107,10 +115,12 @@ export class WebSocketHub {
       if (msg.type === 'auth') {
         ws.close(CLOSE.PROTOCOL_VIOLATION, 'El dispositivo ya está autenticado');
       } else if (msg.type === 'ack') {
+        client.lastSeenAt = Date.now();
         // La identidad sale de la clave autenticada, nunca del mensaje.
         this.db.saveAck(client.schoolId, client.studentId, msg);
       } else {
-        this.send(ws, { type: 'pong', t: Date.now() });
+        client.lastSeenAt = Date.now();
+        this.send(ws, { type: 'pong', t: client.lastSeenAt });
       }
     });
 
@@ -145,6 +155,22 @@ export class WebSocketHub {
     for (const client of this.clientsByStudent.values()) {
       if (client.deviceId === deviceId) client.ws.close(CLOSE.DEVICE_REVOKED, 'Clave de dispositivo revocada');
     }
+  }
+
+  getStudentPresence(schoolId: string, studentId: string): { connected: boolean; lastSeenAt: number | null } {
+    const client = this.clientsByStudent.get(studentKey(schoolId, studentId));
+    if (!client || client.ws.readyState !== WebSocket.OPEN) {
+      return { connected: false, lastSeenAt: null };
+    }
+    return { connected: true, lastSeenAt: client.lastSeenAt };
+  }
+
+  connectedCount(): number {
+    let count = 0;
+    for (const client of this.clientsByStudent.values()) {
+      if (client.ws.readyState === WebSocket.OPEN) count++;
+    }
+    return count;
   }
 
   broadcastToStudent(schoolId: string, studentId: string, token: string) {

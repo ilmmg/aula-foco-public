@@ -1,16 +1,17 @@
 import { Hono } from 'hono';
-import { parsePublicJwk } from '../../../core/src/jwk.ts';
+import { jwkThumbprint, parsePublicJwk } from '../../../core/src/jwk.ts';
 import { ID_RE } from '../../../core/src/schema.ts';
 import type { AppContext } from '../context.ts';
 import { ConflictError, NotFoundError } from '../db.ts';
+import { requireSchoolAdmin, type AdminVariables } from '../auth/admin.ts';
 import { readJsonObject } from './json-body.ts';
 import { personalDataError } from './personal-data.ts';
 
-export function guardiansRouter({ db, hub }: AppContext) {
-  const router = new Hono();
+export function guardiansRouter({ db, hub, adminAuth }: AppContext) {
+  const router = new Hono<{ Variables: AdminVariables }>();
 
   // Registrar o actualizar un tutor del alumno (lo hace la escuela).
-  router.post('/schools/:schoolId/students/:studentId/guardians', async (c) => {
+  router.post('/schools/:schoolId/students/:studentId/guardians', requireSchoolAdmin(db, adminAuth), async (c) => {
     const schoolId = c.req.param('schoolId');
     const studentId = c.req.param('studentId');
     if (!ID_RE.test(schoolId) || !ID_RE.test(studentId)) return c.json({ ok: false, error: 'schoolId o studentId inválido' }, 400);
@@ -31,6 +32,15 @@ export function guardiansRouter({ db, hub }: AppContext) {
 
     try {
       const token = db.setGuardian(schoolId, studentId, gid, jwk, status);
+      const actor = c.get('admin');
+      db.appendAudit({
+        schoolId,
+        actorRole: actor.actorRole,
+        actorId: actor.actorId,
+        action: 'guardian.set',
+        targetId: gid,
+        payload: { studentId, gid, status, kid: jwkThumbprint(jwk) },
+      });
       hub.broadcastToStudent(schoolId, studentId, token);
       return c.json({ ok: true, token });
     } catch (err) {

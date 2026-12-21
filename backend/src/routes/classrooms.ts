@@ -1,18 +1,21 @@
 import { Hono } from 'hono';
-import { parsePublicJwk } from '../../../core/src/jwk.ts';
+import { jwkThumbprint, parsePublicJwk } from '../../../core/src/jwk.ts';
 import { ID_RE } from '../../../core/src/schema.ts';
 import type { AppContext } from '../context.ts';
 import { ConflictError, NotFoundError } from '../db.ts';
 import { requireOperator, type OperatorVariables } from '../auth/operators.ts';
+import { requireSchoolAdmin, type AdminVariables } from '../auth/admin.ts';
+import { evaluateClassroomHeartbeat, NO_SIGNAL_MS } from '../heartbeat.ts';
 import { parseInstitutionalName, readJsonObject } from './json-body.ts';
 import { personalDataError } from './personal-data.ts';
 
-export function classroomsRouter({ db, hub }: AppContext) {
-  const router = new Hono<{ Variables: OperatorVariables }>();
+export function classroomsRouter({ db, hub, adminAuth }: AppContext) {
+  const router = new Hono<{ Variables: OperatorVariables & AdminVariables }>();
+  const schoolAdmin = requireSchoolAdmin(db, adminAuth);
 
   router.get('/schools/:schoolId/classrooms', (c) => c.json({ ok: true, classrooms: db.listClassrooms(c.req.param('schoolId')) }));
 
-  router.post('/schools/:schoolId/classrooms', async (c) => {
+  router.post('/schools/:schoolId/classrooms', schoolAdmin, async (c) => {
     const schoolId = c.req.param('schoolId');
     if (!ID_RE.test(schoolId)) return c.json({ ok: false, error: 'schoolId inválido' }, 400);
     const body = await readJsonObject(c);
@@ -22,14 +25,24 @@ export function classroomsRouter({ db, hub }: AppContext) {
     const name = parseInstitutionalName(body.name, classroomId);
     if (name === null) return c.json({ ok: false, error: 'name de aula inválido (1 a 120 caracteres)' }, 400);
     try {
-      return c.json({ ok: true, token: db.createClassroom(schoolId, classroomId, name) });
+      const token = db.createClassroom(schoolId, classroomId, name);
+      const actor = c.get('admin');
+      db.appendAudit({
+        schoolId,
+        actorRole: actor.actorRole,
+        actorId: actor.actorId,
+        action: 'classroom.create',
+        targetId: classroomId,
+        payload: { classroomId },
+      });
+      return c.json({ ok: true, token });
     } catch (err) {
       if (err instanceof NotFoundError) return c.json({ ok: false, error: err.message }, 404);
       throw err;
     }
   });
 
-  router.post('/schools/:schoolId/classrooms/:classroomId/teachers', async (c) => {
+  router.post('/schools/:schoolId/classrooms/:classroomId/teachers', schoolAdmin, async (c) => {
     const schoolId = c.req.param('schoolId');
     const classroomId = c.req.param('classroomId');
     if (!ID_RE.test(schoolId) || !ID_RE.test(classroomId)) return c.json({ ok: false, error: 'schoolId o classroomId inválido' }, 400);
@@ -43,6 +56,15 @@ export function classroomsRouter({ db, hub }: AppContext) {
     if (!jwk) return c.json({ ok: false, error: 'publicJwk inválida' }, 400);
     try {
       const token = db.addClassroomTeacher(schoolId, classroomId, tid, jwk);
+      const actor = c.get('admin');
+      db.appendAudit({
+        schoolId,
+        actorRole: actor.actorRole,
+        actorId: actor.actorId,
+        action: 'classroom.teacher.add',
+        targetId: tid,
+        payload: { classroomId, tid, kid: jwkThumbprint(jwk) },
+      });
       hub.broadcastToClassroom(schoolId, classroomId, token);
       return c.json({ ok: true, token });
     } catch (err) {
@@ -52,7 +74,7 @@ export function classroomsRouter({ db, hub }: AppContext) {
     }
   });
 
-  router.post('/schools/:schoolId/classrooms/:classroomId/students', async (c) => {
+  router.post('/schools/:schoolId/classrooms/:classroomId/students', schoolAdmin, async (c) => {
     const schoolId = c.req.param('schoolId');
     const classroomId = c.req.param('classroomId');
     if (!ID_RE.test(schoolId) || !ID_RE.test(classroomId)) return c.json({ ok: false, error: 'schoolId o classroomId inválido' }, 400);
@@ -62,6 +84,15 @@ export function classroomsRouter({ db, hub }: AppContext) {
     if (typeof studentId !== 'string' || !ID_RE.test(studentId)) return c.json({ ok: false, error: 'studentId inválido' }, 400);
     try {
       const token = db.addClassroomStudent(schoolId, classroomId, studentId);
+      const actor = c.get('admin');
+      db.appendAudit({
+        schoolId,
+        actorRole: actor.actorRole,
+        actorId: actor.actorId,
+        action: 'classroom.student.add',
+        targetId: studentId,
+        payload: { classroomId, studentId },
+      });
       hub.broadcastToClassroom(schoolId, classroomId, token);
       return c.json({ ok: true, token });
     } catch (err) {
@@ -85,7 +116,13 @@ export function classroomsRouter({ db, hub }: AppContext) {
     if (op.schoolId !== schoolId || op.scopeId !== classroomId) {
       return c.json({ ok: false, error: 'La sesión no corresponde a esta aula' }, 403);
     }
-    return c.json({ ok: true, acks: db.getClassroomAcks(schoolId, classroomId) });
+    const sessionActive = db.hasActiveLockSession(schoolId, classroomId);
+    const acks = evaluateClassroomHeartbeat(
+      db.getClassroomAcks(schoolId, classroomId),
+      (studentId) => hub.getStudentPresence(schoolId, studentId),
+      { sessionActive },
+    );
+    return c.json({ ok: true, sessionActive, noSignalThresholdMs: NO_SIGNAL_MS, acks });
   });
 
   return router;

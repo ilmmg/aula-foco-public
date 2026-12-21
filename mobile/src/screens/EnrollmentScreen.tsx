@@ -9,8 +9,8 @@ import {
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { enforcement, type Status } from '../enforcement.ts';
-import { humanizeEnrollmentError } from '../format.ts';
-import { inspectEnrollmentDraft, resolveEnrollmentInput } from '../qr.ts';
+import { CLEARTEXT_WARNING_TEXT, humanizeEnrollmentError } from '../format.ts';
+import { inspectEnrollmentDraft, isCleartextUrl, resolveEnrollmentInput } from '../qr.ts';
 import {
   AppButton,
   Badge,
@@ -48,6 +48,7 @@ export function EnrollmentScreen({
   const scanHandledRef = useRef(false);
 
   const draft = useMemo(() => inspectEnrollmentDraft(pasted), [pasted]);
+  const cleartextWarning = isCleartextUrl(draft.hasUrl && draft.url ? draft.url : serverUrl);
 
   function updateScanning(next: boolean) {
     setScanning(next);
@@ -370,6 +371,16 @@ export function EnrollmentScreen({
             />
           )}
         </View>
+
+        {cleartextWarning && (
+          <Banner
+            theme={theme}
+            tone="warn"
+            title="Servidor sin HTTPS"
+            body={CLEARTEXT_WARNING_TEXT}
+            icon={<AlertIcon color={theme.tones.warn.dot} size={20} />}
+          />
+        )}
 
         <AppButton
           theme={theme}

@@ -1,8 +1,16 @@
 // Utilidades puras de presentación para la app del alumno (sin dependencias de React Native ni de core).
 // Se prueban con node --test.
 
+export { isCleartextUrl } from './qr.ts';
+
 export type TimeQuality = 'synced' | 'lower-bound' | 'wall-corroborated' | 'degraded' | 'none';
 export type Tone = 'ok' | 'info' | 'warn' | 'danger' | 'muted';
+
+export const CLEARTEXT_WARNING_TEXT =
+  'Conexión sin cifrar (solo desarrollo local). Para uso escolar usá HTTPS.';
+
+export const PROTECTION_DISABLED_TEXT =
+  'Protección contra desinstalación desactivada — tu docente ve PROTECTION_DISABLED';
 
 export interface TimeQualityMeta {
   readonly label: string;
