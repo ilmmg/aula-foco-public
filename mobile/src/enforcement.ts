@@ -33,6 +33,8 @@ export interface ConnectionInfo {
 export interface StatusUpdate {
   readonly revoked: boolean;
   readonly connection: ConnectionInfo;
+  readonly deviceAdminEnabled?: boolean;
+  readonly protectionDisabled?: boolean;
 }
 
 export interface Status {
@@ -45,6 +47,8 @@ export interface Status {
   readonly accessibilityEnabled: boolean;
   readonly batteryOptimizationIgnored: boolean;
   readonly notificationsEnabled: boolean;
+  readonly deviceAdminEnabled?: boolean;
+  readonly protectionDisabled?: boolean;
   readonly connection?: ConnectionInfo;
   readonly decision: DecisionInfo | null;
 }
@@ -56,6 +60,7 @@ interface NativeEnforcement {
   openAccessibilitySettings(): boolean;
   openAppDetails(): boolean;
   requestIgnoreBatteryOptimizations(): boolean;
+  requestDeviceAdmin(): boolean;
   addListener(event: 'onDecision', listener: (decision: DecisionInfo) => void): EventSubscription;
   addListener(event: 'onStatusChanged', listener: (update: StatusUpdate) => void): EventSubscription;
   addListener(event: 'onRevoked', listener: (payload: { revoked: boolean }) => void): EventSubscription;
@@ -79,6 +84,10 @@ function safeOpen(fn: () => boolean): boolean {
   }
 }
 
+export function requestDeviceAdmin(): boolean {
+  return safeOpen(() => module().requestDeviceAdmin());
+}
+
 export const enforcement = {
   available: native !== null,
   getStatus: () => module().getStatus(),
@@ -88,6 +97,7 @@ export const enforcement = {
   openAccessibilitySettings: () => safeOpen(() => module().openAccessibilitySettings()),
   openAppDetails: () => safeOpen(() => module().openAppDetails()),
   requestIgnoreBatteryOptimizations: () => safeOpen(() => module().requestIgnoreBatteryOptimizations()),
+  requestDeviceAdmin,
   onDecision: (listener: (decision: DecisionInfo) => void): (() => void) => {
     if (!native) return () => {};
     const sub = native.addListener('onDecision', listener);

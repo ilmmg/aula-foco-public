@@ -114,7 +114,8 @@ class EnforcementService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Puede llegar con el servicio ya activo (p. ej. tras enrolar o re-enrolar desde la app).
+        val protectionChanged = intent?.action == ACTION_PROTECTION_CHANGED
+        // Puede llegar con el servicio ya activo (p. ej. tras enrolar, re-enrolar o cambiar protección).
         scheduler.execute {
             val config = EngineStore.config()
             val enrollment = EngineStore.enrollment()
@@ -138,6 +139,10 @@ class EnforcementService : Service() {
                 reconnect?.cancel(false)
                 reconnect = null
                 connect()
+            }
+            if (protectionChanged) {
+                EngineStore.notifyStatusChanged()
+                evaluate(force = true)
             }
             maybeTimeSync(force = changed)
         }
@@ -448,8 +453,23 @@ class EnforcementService : Service() {
         private const val CLOSE_DEVICE_REVOKED = 4004
         private const val CLOSE_REPLACED = 4005
 
+        const val ACTION_PROTECTION_CHANGED = "com.aulafoco.enforcement.ACTION_PROTECTION_CHANGED"
+
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, EnforcementService::class.java))
+        }
+
+        fun notifyProtectionChanged(context: Context) {
+            EngineStore.init(context)
+            val config = EngineStore.config()
+            if (config == null || config.revoked || !EngineStore.isEnrolled()) return
+            EngineStore.notifyStatusChanged()
+            val intent = Intent(context, EnforcementService::class.java).setAction(ACTION_PROTECTION_CHANGED)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                Log.w(TAG, "no se pudo avisar el cambio de protección: ${e.message}")
+            }
         }
     }
 }

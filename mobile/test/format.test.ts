@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CLEARTEXT_WARNING_TEXT,
   computeRemainingMs,
   formatClockTime,
   formatRemaining,
@@ -8,6 +9,8 @@ import {
   getPermissionSummary,
   getTimeQualityMeta,
   humanizeEnrollmentError,
+  isCleartextUrl,
+  PROTECTION_DISABLED_TEXT,
   shortId,
 } from '../src/format.ts';
 
@@ -88,4 +91,11 @@ test('humanizeEnrollmentError traduce errores frecuentes sin exponer ruido técn
   assert.match(humanizeEnrollmentError('HTTP 503'), /temporal/i);
   assert.equal(humanizeEnrollmentError('El código no es un QR de Aula Foco.'), 'El código no es un QR de Aula Foco.');
   assert.equal(humanizeEnrollmentError(''), 'No se pudo completar el enrolamiento. Intentá de nuevo.');
+});
+
+test('re-export de isCleartextUrl y mensajes de protección/TLS', () => {
+  assert.equal(isCleartextUrl('http://192.0.2.10:5173'), true);
+  assert.equal(isCleartextUrl('https://escuela.ejemplo'), false);
+  assert.match(CLEARTEXT_WARNING_TEXT, /HTTPS/);
+  assert.match(PROTECTION_DISABLED_TEXT, /PROTECTION_DISABLED/);
 });

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Administrador de dispositivo opcional y sin políticas: solo dificulta la desinstalación accidental
+     y permite avisar al docente si se desactiva. Nunca borra datos, cambia el PIN ni bloquea el equipo. -->
+<device-admin>
+  <uses-policies />
+</device-admin>

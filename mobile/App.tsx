@@ -55,7 +55,17 @@ export default function App() {
     const unsubscribeStatus = enforcement.onStatusChanged((update) => {
       setStatus((prev) =>
         prev
-          ? { ...prev, revoked: update.revoked, connection: update.connection }
+          ? {
+              ...prev,
+              revoked: update.revoked,
+              connection: update.connection,
+              ...(update.deviceAdminEnabled !== undefined
+                ? { deviceAdminEnabled: update.deviceAdminEnabled }
+                : null),
+              ...(update.protectionDisabled !== undefined
+                ? { protectionDisabled: update.protectionDisabled }
+                : null),
+            }
           : prev,
       );
     });

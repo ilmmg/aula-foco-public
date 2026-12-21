@@ -138,6 +138,13 @@ object EngineStore {
     }
 
     @Synchronized
+    fun notifyStatusChanged() {
+        val revoked = config?.revoked == true
+        val snap = if (revoked) connection.copy(state = "revoked") else connection
+        publishStatus(revoked, snap)
+    }
+
+    @Synchronized
     fun recordSync(timestampMs: Long = System.currentTimeMillis(), markConnected: Boolean = true) {
         val current = connection
         val nextState = when {

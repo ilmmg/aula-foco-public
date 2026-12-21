@@ -89,3 +89,8 @@ export function inspectEnrollmentDraft(qrText: string): { valid: boolean; hasUrl
     return { valid: false, hasUrl: false, url: null };
   }
 }
+
+/** Devuelve true si la URL usa HTTP sin cifrar (sin distinguir mayúsculas/minúsculas). */
+export function isCleartextUrl(url: string): boolean {
+  return /^http:\/\//i.test(url.trim());
+}
