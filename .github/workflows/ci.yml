@@ -66,7 +66,22 @@ jobs:
       # Lee core/vectors/conformance.json: los 56 vectores y 789 pasos de la referencia TypeScript.
       - name: ./gradlew test
         working-directory: core-kotlin
-        run: ./gradlew test --console=plain
+        run: |
+          set -euo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3; do
+            if ./gradlew test --console=plain 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ] && grep -Eq '429|Too Many Requests|Could not (GET|HEAD)|Read timed out|Connection reset|UnknownHostException' "$log"; then
+              delay=$((attempt * 15))
+              echo "Fallo transitorio de red/Maven (intento $attempt/3); reintentando en ${delay}s..."
+              sleep "$delay"
+              continue
+            fi
+            exit 1
+          done
 
   apk-android:
     name: APK Android (debug)

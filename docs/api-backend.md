@@ -350,7 +350,9 @@ del proxy hasta configurar un encabezado de confianza.
 { "ok": false, "error": "descripción legible" }
 ```
 
-Códigos habituales: `400` entrada inválida o datos personales, `401` sin
-sesión, `403` sesión, firma o ticket inválidos, `404` recurso ausente, `409`
-conflicto, `429` límite de peticiones. La API aún no tiene un catálogo estable
-de códigos para máquinas; debe definirse antes de publicar clientes externos.
+Códigos habituales: `400` entrada inválida (cuerpo no-objeto, `status` de tutor inválido) o datos personales, `401` sin
+sesión, `403` sesión, firma o ticket inválidos, `404` recurso o ruta ausente, `409`
+conflicto (clave ya usada por otro tutor/docente/alumno, límite de padrón o `cmdId`
+reutilizado con contenido distinto), `413` cuerpo mayor a 128 KB, `429` límite de
+peticiones. La API aún no tiene un catálogo estable de códigos para máquinas; debe
+definirse antes de publicar clientes externos.

@@ -2,7 +2,9 @@ import { Hono } from 'hono';
 import { parsePublicJwk } from '../../../core/src/jwk.ts';
 import { ID_RE } from '../../../core/src/schema.ts';
 import type { AppContext } from '../context.ts';
+import { ConflictError, NotFoundError } from '../db.ts';
 import { requireOperator, type OperatorVariables } from '../auth/operators.ts';
+import { parseInstitutionalName, readJsonObject } from './json-body.ts';
 import { personalDataError } from './personal-data.ts';
 
 export function classroomsRouter({ db, hub }: AppContext) {
@@ -11,48 +13,61 @@ export function classroomsRouter({ db, hub }: AppContext) {
   router.get('/schools/:schoolId/classrooms', (c) => c.json({ ok: true, classrooms: db.listClassrooms(c.req.param('schoolId')) }));
 
   router.post('/schools/:schoolId/classrooms', async (c) => {
-    const body = await c.req.json().catch(() => ({}));
-    const classroomId = String(body.classroomId ?? '');
-    const name = String(body.name ?? classroomId);
-    if (!ID_RE.test(classroomId)) return c.json({ ok: false, error: 'classroomId inválido' }, 400);
+    const schoolId = c.req.param('schoolId');
+    if (!ID_RE.test(schoolId)) return c.json({ ok: false, error: 'schoolId inválido' }, 400);
+    const body = await readJsonObject(c);
+    if (!body) return c.json({ ok: false, error: 'Body JSON requerido' }, 400);
+    const classroomId = body.classroomId;
+    if (typeof classroomId !== 'string' || !ID_RE.test(classroomId)) return c.json({ ok: false, error: 'classroomId inválido' }, 400);
+    const name = parseInstitutionalName(body.name, classroomId);
+    if (name === null) return c.json({ ok: false, error: 'name de aula inválido (1 a 120 caracteres)' }, 400);
     try {
-      return c.json({ ok: true, token: db.createClassroom(c.req.param('schoolId'), classroomId, name) });
-    } catch (err: any) {
-      return c.json({ ok: false, error: err.message }, 400);
+      return c.json({ ok: true, token: db.createClassroom(schoolId, classroomId, name) });
+    } catch (err) {
+      if (err instanceof NotFoundError) return c.json({ ok: false, error: err.message }, 404);
+      throw err;
     }
   });
 
   router.post('/schools/:schoolId/classrooms/:classroomId/teachers', async (c) => {
     const schoolId = c.req.param('schoolId');
     const classroomId = c.req.param('classroomId');
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!ID_RE.test(schoolId) || !ID_RE.test(classroomId)) return c.json({ ok: false, error: 'schoolId o classroomId inválido' }, 400);
+    const body = await readJsonObject(c);
+    if (!body) return c.json({ ok: false, error: 'Body JSON requerido' }, 400);
     const pii = personalDataError(body);
     if (pii) return c.json({ ok: false, error: pii }, 400);
-    const tid = String(body.tid ?? '');
-    if (!ID_RE.test(tid)) return c.json({ ok: false, error: 'tid inválido' }, 400);
+    const tid = body.tid;
+    if (typeof tid !== 'string' || !ID_RE.test(tid)) return c.json({ ok: false, error: 'tid inválido' }, 400);
     const jwk = parsePublicJwk(body.publicJwk);
     if (!jwk) return c.json({ ok: false, error: 'publicJwk inválida' }, 400);
     try {
       const token = db.addClassroomTeacher(schoolId, classroomId, tid, jwk);
       hub.broadcastToClassroom(schoolId, classroomId, token);
       return c.json({ ok: true, token });
-    } catch (err: any) {
-      return c.json({ ok: false, error: err.message }, 400);
+    } catch (err) {
+      if (err instanceof NotFoundError) return c.json({ ok: false, error: err.message }, 404);
+      if (err instanceof ConflictError) return c.json({ ok: false, error: err.message }, 409);
+      throw err;
     }
   });
 
   router.post('/schools/:schoolId/classrooms/:classroomId/students', async (c) => {
     const schoolId = c.req.param('schoolId');
     const classroomId = c.req.param('classroomId');
-    const body = await c.req.json().catch(() => ({}));
-    const studentId = String(body.studentId ?? '');
-    if (!ID_RE.test(studentId)) return c.json({ ok: false, error: 'studentId inválido' }, 400);
+    if (!ID_RE.test(schoolId) || !ID_RE.test(classroomId)) return c.json({ ok: false, error: 'schoolId o classroomId inválido' }, 400);
+    const body = await readJsonObject(c);
+    if (!body) return c.json({ ok: false, error: 'Body JSON requerido' }, 400);
+    const studentId = body.studentId;
+    if (typeof studentId !== 'string' || !ID_RE.test(studentId)) return c.json({ ok: false, error: 'studentId inválido' }, 400);
     try {
       const token = db.addClassroomStudent(schoolId, classroomId, studentId);
       hub.broadcastToClassroom(schoolId, classroomId, token);
       return c.json({ ok: true, token });
-    } catch (err: any) {
-      return c.json({ ok: false, error: err.message }, 400);
+    } catch (err) {
+      if (err instanceof NotFoundError) return c.json({ ok: false, error: err.message }, 404);
+      if (err instanceof ConflictError) return c.json({ ok: false, error: err.message }, 409);
+      throw err;
     }
   });
 

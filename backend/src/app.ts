@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { serve } from '@hono/node-server';
 import type { Server } from 'node:http';
@@ -35,6 +36,8 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
+const MAX_API_BODY_BYTES = 128 * 1024;
+
 export function createApp(ctx: AppContext, corsOrigins: readonly string[] = []) {
   const app = new Hono();
 
@@ -50,6 +53,13 @@ export function createApp(ctx: AppContext, corsOrigins: readonly string[] = []) 
 
   // Límites por IP: general, y más estricto donde se prueban credenciales.
   app.use('/api/*', rateLimit('api', { capacity: 120, refillPerSecond: 2 }));
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: MAX_API_BODY_BYTES,
+      onError: (c) => c.json({ ok: false, error: 'Cuerpo de la petición demasiado grande' }, 413),
+    }),
+  );
   app.use('/api/auth/*', rateLimit('auth', { capacity: 20, refillPerSecond: 0.2 }));
   app.use('/api/enroll', rateLimit('enroll', { capacity: 10, refillPerSecond: 0.1 }));
 
@@ -59,6 +69,12 @@ export function createApp(ctx: AppContext, corsOrigins: readonly string[] = []) 
   for (const router of routers) {
     app.route('/api', router(ctx));
   }
+
+  app.notFound((c) => c.json({ ok: false, error: 'Ruta no encontrada' }, 404));
+  app.onError((err, c) => {
+    console.error('[Aula Foco Backend] Error no controlado:', err);
+    return c.json({ ok: false, error: 'Error interno del servidor' }, 500);
+  });
   return app;
 }
 

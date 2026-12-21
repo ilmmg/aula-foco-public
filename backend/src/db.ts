@@ -52,8 +52,14 @@ export interface AckRecord {
   readonly quality: string;
 }
 
+export class NotFoundError extends Error {}
+export class ConflictError extends Error {}
+
 const ENROLLMENT_TICKET_TTL_MS = 15 * 60 * 1000;
 const OPERATOR_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_GUARDIANS = 8;
+const MAX_TEACHERS = 64;
+const MAX_STUDENTS = 1_000;
 
 export class Database {
   private db: DatabaseSync;
@@ -67,6 +73,8 @@ export class Database {
     this.secrets = secrets;
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA foreign_keys = ON;');
+    this.db.exec('PRAGMA busy_timeout = 5000;');
+    if (path !== ':memory:') this.db.exec('PRAGMA journal_mode = WAL;');
     migrate(this.db, secrets);
   }
 
@@ -138,7 +146,7 @@ export class Database {
    * se guarda. Idempotente: el mismo ID interno da el mismo alumno.
    */
   createStudent(schoolId: string, internalId: string): StudentRecord {
-    if (!this.getSchool(schoolId)) throw new Error(`Escuela no encontrada: ${schoolId}`);
+    if (!this.getSchool(schoolId)) throw new NotFoundError(`Escuela no encontrada: ${schoolId}`);
     const studentId = studentPseudonym(this.secrets, schoolId, internalId);
     const existing = this.getStudent(schoolId, studentId);
     if (existing) return existing;
@@ -183,10 +191,11 @@ export class Database {
   // --- ENROLAMIENTO DEL DISPOSITIVO ---
   /** Emite un ticket de un solo uso para el QR presencial. Invalida los tickets anteriores del alumno. */
   issueEnrollmentTicket(schoolId: string, studentId: string): { ticket: string; expiresAt: number } {
-    if (!this.getStudent(schoolId, studentId)) throw new Error(`Alumno no encontrado: ${studentId}`);
+    if (!this.getStudent(schoolId, studentId)) throw new NotFoundError(`Alumno no encontrado: ${studentId}`);
     const ticket = b64uEncode(randomBytes(24));
     const now = Date.now();
     const expiresAt = now + ENROLLMENT_TICKET_TTL_MS;
+    this.db.prepare(`DELETE FROM enrollment_tickets WHERE expires_at <= ? AND used_at IS NULL`).run(now);
     this.db.prepare(`DELETE FROM enrollment_tickets WHERE school_id = ? AND student_id = ? AND used_at IS NULL`).run(schoolId, studentId);
     this.db
       .prepare(`INSERT INTO enrollment_tickets (ticket_hash, school_id, student_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`)
@@ -230,7 +239,22 @@ export class Database {
 
   // --- TUTORES Y PADRÓN ---
   setGuardian(schoolId: string, studentId: string, gid: string, publicJwk: EcPublicJwk, status: 'active' | 'suspended' = 'active') {
-    if (!this.getStudent(schoolId, studentId)) throw new Error(`Alumno no encontrado: ${studentId}`);
+    if (!this.getStudent(schoolId, studentId)) throw new NotFoundError(`Alumno no encontrado: ${studentId}`);
+    const existing = this.db
+      .prepare(`SELECT gid, public_jwk FROM guardians WHERE school_id = ? AND student_id = ?`)
+      .all(schoolId, studentId) as Array<{ gid: string; public_jwk: string }>;
+    const hasGid = existing.some((r) => r.gid === gid);
+    if (!hasGid && existing.length >= MAX_GUARDIANS) {
+      throw new ConflictError(`Un alumno no puede tener más de ${MAX_GUARDIANS} tutores`);
+    }
+    const keyFp = `${publicJwk.x}.${publicJwk.y}`;
+    for (const row of existing) {
+      if (row.gid === gid) continue;
+      const other = JSON.parse(row.public_jwk) as EcPublicJwk;
+      if (`${other.x}.${other.y}` === keyFp) {
+        throw new ConflictError('Otro tutor del mismo alumno ya usa esa clave pública');
+      }
+    }
     this.db
       .prepare(`
         INSERT INTO guardians (gid, school_id, student_id, public_jwk, status, created_at)
@@ -252,7 +276,7 @@ export class Database {
 
   refreshGuardianRoster(schoolId: string, studentId: string): string {
     const school = this.getSchool(schoolId);
-    if (!school) throw new Error(`Escuela no encontrada: ${schoolId}`);
+    if (!school) throw new NotFoundError(`Escuela no encontrada: ${schoolId}`);
     const existing = this.db
       .prepare(`SELECT version, grant_policy FROM guardian_rosters WHERE school_id = ? AND student_id = ?`)
       .get(schoolId, studentId) as Record<string, unknown> | undefined;
@@ -298,7 +322,7 @@ export class Database {
   // --- AULAS Y PADRÓN ---
   createClassroom(schoolId: string, classroomId: string, name: string) {
     const school = this.getSchool(schoolId);
-    if (!school) throw new Error(`Escuela no encontrada: ${schoolId}`);
+    if (!school) throw new NotFoundError(`Escuela no encontrada: ${schoolId}`);
     if (this.db.prepare(`SELECT 1 FROM classrooms WHERE school_id = ? AND classroom_id = ?`).get(schoolId, classroomId)) {
       return this.getClassroomRoster(schoolId, classroomId);
     }
@@ -313,12 +337,27 @@ export class Database {
 
   private requireClassroom(schoolId: string, classroomId: string) {
     if (!this.db.prepare(`SELECT 1 FROM classrooms WHERE school_id = ? AND classroom_id = ?`).get(schoolId, classroomId)) {
-      throw new Error(`Aula no encontrada: ${classroomId}`);
+      throw new NotFoundError(`Aula no encontrada: ${classroomId}`);
     }
   }
 
   addClassroomTeacher(schoolId: string, classroomId: string, tid: string, publicJwk: EcPublicJwk) {
     this.requireClassroom(schoolId, classroomId);
+    const existing = this.db
+      .prepare(`SELECT tid, public_jwk FROM classroom_teachers WHERE school_id = ? AND classroom_id = ?`)
+      .all(schoolId, classroomId) as Array<{ tid: string; public_jwk: string }>;
+    const hasTid = existing.some((r) => r.tid === tid);
+    if (!hasTid && existing.length >= MAX_TEACHERS) {
+      throw new ConflictError(`Un aula no puede tener más de ${MAX_TEACHERS} docentes`);
+    }
+    const keyFp = `${publicJwk.x}.${publicJwk.y}`;
+    for (const row of existing) {
+      if (row.tid === tid) continue;
+      const other = JSON.parse(row.public_jwk) as EcPublicJwk;
+      if (`${other.x}.${other.y}` === keyFp) {
+        throw new ConflictError('Otro docente de la misma aula ya usa esa clave pública');
+      }
+    }
     this.db
       .prepare(`
         INSERT INTO classroom_teachers (classroom_id, school_id, tid, public_jwk)
@@ -338,20 +377,33 @@ export class Database {
 
   addClassroomStudent(schoolId: string, classroomId: string, studentId: string) {
     this.requireClassroom(schoolId, classroomId);
-    if (!this.getStudent(schoolId, studentId)) throw new Error(`Alumno no encontrado: ${studentId}`);
-    this.db
-      .prepare(`INSERT OR IGNORE INTO classroom_students (classroom_id, school_id, student_id) VALUES (?, ?, ?)`)
-      .run(classroomId, schoolId, studentId);
+    if (!this.getStudent(schoolId, studentId)) throw new NotFoundError(`Alumno no encontrado: ${studentId}`);
+    const already = this.db
+      .prepare(`SELECT 1 FROM classroom_students WHERE school_id = ? AND classroom_id = ? AND student_id = ?`)
+      .get(schoolId, classroomId, studentId);
+    if (!already) {
+      const count = (
+        this.db
+          .prepare(`SELECT COUNT(*) AS n FROM classroom_students WHERE school_id = ? AND classroom_id = ?`)
+          .get(schoolId, classroomId) as { n: number }
+      ).n;
+      if (count >= MAX_STUDENTS) {
+        throw new ConflictError(`Un aula no puede tener más de ${MAX_STUDENTS} alumnos`);
+      }
+      this.db
+        .prepare(`INSERT INTO classroom_students (classroom_id, school_id, student_id) VALUES (?, ?, ?)`)
+        .run(classroomId, schoolId, studentId);
+    }
     return this.refreshClassroomRoster(schoolId, classroomId);
   }
 
   refreshClassroomRoster(schoolId: string, classroomId: string): string {
     const school = this.getSchool(schoolId);
-    if (!school) throw new Error(`Escuela no encontrada: ${schoolId}`);
+    if (!school) throw new NotFoundError(`Escuela no encontrada: ${schoolId}`);
     const cls = this.db
       .prepare(`SELECT version FROM classrooms WHERE school_id = ? AND classroom_id = ?`)
       .get(schoolId, classroomId) as Record<string, unknown> | undefined;
-    if (!cls) throw new Error(`Aula no encontrada: ${classroomId}`);
+    if (!cls) throw new NotFoundError(`Aula no encontrada: ${classroomId}`);
     const nextVersion = (cls.version as number) + 1;
     const teacherRows = this.db
       .prepare(`SELECT tid, public_jwk FROM classroom_teachers WHERE school_id = ? AND classroom_id = ? ORDER BY tid ASC`)
@@ -403,8 +455,8 @@ export class Database {
   }
 
   // --- DECLARACIONES DE TUTORES ---
-  saveGuardianStatement(schoolId: string, studentId: string, gid: string, seq: number, kind: 'grant' | 'revoke', signedJws: string) {
-    return this.db
+  saveGuardianStatement(schoolId: string, studentId: string, gid: string, seq: number, kind: 'grant' | 'revoke', signedJws: string): boolean {
+    const res = this.db
       .prepare(`
         INSERT INTO guardian_statements (gid, student_id, school_id, seq, kind, signed_jws, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -413,9 +465,12 @@ export class Database {
           kind = excluded.kind,
           signed_jws = excluded.signed_jws,
           updated_at = excluded.updated_at
-        WHERE excluded.seq >= guardian_statements.seq
+        WHERE excluded.seq > guardian_statements.seq
+          OR (excluded.seq = guardian_statements.seq AND excluded.kind = 'revoke' AND guardian_statements.kind = 'grant')
+          OR (excluded.seq = guardian_statements.seq AND excluded.kind = guardian_statements.kind AND excluded.signed_jws = guardian_statements.signed_jws)
       `)
       .run(gid, studentId, schoolId, seq, kind, signedJws, Date.now());
+    return Number(res.changes) > 0;
   }
 
   getGuardianStatementsForStudent(schoolId: string, studentId: string): string[] {
@@ -427,11 +482,19 @@ export class Database {
 
   // --- ÓRDENES DEL DOCENTE ---
   saveCommand(cmdId: string, schoolId: string, classroomId: string, sessionId: string, action: 'lock' | 'unlock', signedJws: string, iat: number, exp?: number) {
+    const existing = this.db
+      .prepare(`SELECT signed_jws FROM commands WHERE cmd_id = ?`)
+      .get(cmdId) as { signed_jws: string } | undefined;
+    if (existing) {
+      if (existing.signed_jws !== signedJws) {
+        throw new ConflictError('cmdId ya existe con un contenido distinto');
+      }
+      return;
+    }
     this.db
       .prepare(`
         INSERT INTO commands (cmd_id, school_id, classroom_id, session_id, action, signed_jws, iat, exp, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(cmd_id) DO UPDATE SET signed_jws = excluded.signed_jws
       `)
       .run(cmdId, schoolId, classroomId, sessionId, action, signedJws, iat, exp ?? null, Date.now());
   }

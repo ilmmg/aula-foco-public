@@ -101,19 +101,25 @@ object Jws {
     /** SEQUENCE { INTEGER r, INTEGER s } en DER → r||s de 64 bytes (para firmas hechas en el dispositivo). */
     fun derToP1363(der: ByteArray): ByteArray? {
         if (der.size < 8 || der[0] != 0x30.toByte()) return null
+        val seqLen = der[1].toInt() and 0xFF
+        if (seqLen != der.size - 2) return null
         var pos = 2
         val out = ByteArray(64)
         for (part in 0..1) {
             if (pos + 2 > der.size || der[pos] != 0x02.toByte()) return null
             val len = der[pos + 1].toInt() and 0xFF
+            if (len == 0 || pos + 2 + len > der.size) return null
             pos += 2
-            if (pos + len > der.size) return null
             var value = der.copyOfRange(pos, pos + len)
-            while (value.size > 32 && value[0] == 0.toByte()) value = value.copyOfRange(1, value.size)
+            // En DER estricto el 0x00 inicial solo se usa cuando el bit alto del siguiente byte es 1.
+            if (value[0].toInt() and 0x80 != 0) return null
+            if (value.size > 1 && value[0] == 0.toByte() && (value[1].toInt() and 0x80) == 0) return null
+            if (value.size == 33 && value[0] == 0.toByte()) value = value.copyOfRange(1, value.size)
             if (value.size > 32) return null
+            if (value.all { it == 0.toByte() }) return null
             value.copyInto(out, part * 32 + (32 - value.size))
             pos += len
         }
-        return out
+        return if (pos == der.size) out else null
     }
 }

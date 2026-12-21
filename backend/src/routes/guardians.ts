@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import { parsePublicJwk } from '../../../core/src/jwk.ts';
 import { ID_RE } from '../../../core/src/schema.ts';
 import type { AppContext } from '../context.ts';
+import { ConflictError, NotFoundError } from '../db.ts';
+import { readJsonObject } from './json-body.ts';
 import { personalDataError } from './personal-data.ts';
 
 export function guardiansRouter({ db, hub }: AppContext) {
@@ -11,13 +13,19 @@ export function guardiansRouter({ db, hub }: AppContext) {
   router.post('/schools/:schoolId/students/:studentId/guardians', async (c) => {
     const schoolId = c.req.param('schoolId');
     const studentId = c.req.param('studentId');
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!ID_RE.test(schoolId) || !ID_RE.test(studentId)) return c.json({ ok: false, error: 'schoolId o studentId inválido' }, 400);
+    const body = await readJsonObject(c);
+    if (!body) return c.json({ ok: false, error: 'Body JSON requerido' }, 400);
     const pii = personalDataError(body);
     if (pii) return c.json({ ok: false, error: pii }, 400);
 
-    const gid = String(body.gid ?? '');
-    const status = body.status === 'suspended' ? 'suspended' : 'active';
-    if (!ID_RE.test(gid)) return c.json({ ok: false, error: 'gid inválido' }, 400);
+    const gid = body.gid;
+    if (typeof gid !== 'string' || !ID_RE.test(gid)) return c.json({ ok: false, error: 'gid inválido' }, 400);
+    const rawStatus = body.status;
+    if (rawStatus !== undefined && rawStatus !== 'active' && rawStatus !== 'suspended') {
+      return c.json({ ok: false, error: "status inválido (debe ser 'active' o 'suspended')" }, 400);
+    }
+    const status = rawStatus ?? 'active';
     const jwk = parsePublicJwk(body.publicJwk);
     if (!jwk) return c.json({ ok: false, error: 'publicJwk inválida (debe ser EC P-256 válida con x, y)' }, 400);
 
@@ -25,8 +33,10 @@ export function guardiansRouter({ db, hub }: AppContext) {
       const token = db.setGuardian(schoolId, studentId, gid, jwk, status);
       hub.broadcastToStudent(schoolId, studentId, token);
       return c.json({ ok: true, token });
-    } catch (err: any) {
-      return c.json({ ok: false, error: err.message }, 400);
+    } catch (err) {
+      if (err instanceof NotFoundError) return c.json({ ok: false, error: err.message }, 404);
+      if (err instanceof ConflictError) return c.json({ ok: false, error: err.message }, 409);
+      throw err;
     }
   });
 

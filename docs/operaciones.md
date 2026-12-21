@@ -88,9 +88,9 @@ Para un respaldo local simple:
 sqlite3 ./data/aulafoco.db ".backup './data/aulafoco.backup.db'"
 ```
 
-El esquema se crea automáticamente al arrancar. Las migraciones formales aún
-no están implementadas; cualquier cambio de esquema debe probarse sobre una
-copia y documentarse en el mismo cambio.
+Para bases en archivo, el backend activa modo `WAL` y `busy_timeout = 5000`.
+El esquema se crea y migra automáticamente al arrancar con `PRAGMA user_version`;
+cualquier cambio de esquema debe probarse sobre una copia y documentarse en el mismo cambio.
 
 ## Actualizaciones
 
