@@ -1,5 +1,5 @@
 - Nunca expongas claves privadas en las respuestas de `GET /api/schools/:id`.
-- No publiques los endpoints de administración en Internet; la API del MVP no tiene autenticación.
+- Fuera de `--dev`, los endpoints de administración exigen `AF_ADMIN_TOKEN` o una sesión ES256 `role: 'admin'` limitada por `schoolId`; no expongas el backend sin TLS (`AF_REQUIRE_TLS=1`).
 - Regenera `vectors/conformance.json` con `npm run vectors` en `core/`; se genera desde los escenarios.
 - Ejecuta `npm run check` en la raíz para typecheck de core y backend, build de web y typecheck de mobile.
 - Tras cambiar `core/` o sus vectores, ejecuta `./gradlew test` en `core-kotlin/`: el port Kotlin debe seguir pasando el 100 % de los vectores.

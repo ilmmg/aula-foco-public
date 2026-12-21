@@ -487,17 +487,30 @@ authorization already prevents deleting the app without the guardian.
 - [ ] Uninstalling, force-stopping, or disabling accessibility shows up in the
       teacher console within 3 min.
 
+**Progress (2026-12-21, Android).** Implemented `backend/src/heartbeat.ts`
+(`no_signal` > 2 min), optional policy-free `AulaFocoDeviceAdminReceiver.kt`
+(`PROTECTION_DISABLED`), voluntary toggle in `TutorView.tsx`, and
+`Sin señal (> 2 min)` / `PROTECTION_DISABLED` display in `TeacherView.tsx`.
+Pending: `Authorization.swift` (iOS, Sprint 5) and real-device Android 13–16
+timing validation (< 3 min).
+
 ### Sprint 7 — Hardening and pilot (2+ weeks)
 
-Remaining items from the [security](security.md) checklist:
+Items from the [security](security.md) checklist:
 
-- Mandatory TLS / WSS, CORS allowlist, security headers.
-- School and time keys in KMS/HSM (replaces the Sprint 3 sealing).
-- Hash-chained audit log for roster changes and guardian notification (§2).
-- Encrypted backups and a tested restore.
-- Load test: 1,000 connected phones per school.
-- Privacy and legal review under applicable local data-protection laws.
-- Two-week pilot in one classroom with the QA-01 to QA-08 checklist.
+- [x] Administration authentication (`AF_ADMIN_TOKEN` + `schoolId`-scoped ES256
+      `role: 'admin'` sessions), `AF_REQUIRE_TLS=1` / HSTS, `AF_TRUST_PROXY=1`,
+      security headers, `X-Request-Id`, and JSON logs (`AF_LOG_JSON=1`).
+- [x] `usesCleartextTraffic: false` by default in `mobile/app.json` (dev opt-in
+      via `AF_ALLOW_CLEARTEXT=1` in `mobile/app.config.js`).
+- [x] Hash-chained audit log (`audit_log`, `GET /api/schools/:schoolId/audit`).
+- [x] Encrypted backups with tested restore (`scripts/backup-db.mjs`) and load
+      test script (`scripts/load-test.mjs`).
+- [ ] School and time keys in KMS/HSM (replaces the Sprint 3 sealing).
+- [ ] Live HTTPS/WSS deployment, release APK signing outside the repo, and
+      1,000-device load test on target hardware.
+- [ ] Privacy and legal review under applicable local data-protection laws.
+- [ ] Two-week pilot in one classroom with the QA-01 to QA-08 checklist.
 
 ## 7. Consolidated dependencies
 

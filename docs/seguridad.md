@@ -35,11 +35,11 @@ La implementación exacta está en [`protocolo-nucleo.md`](protocolo-nucleo.md).
 | Escuela borra oposición rotando clave | Revocación conservada por secuencia | Implementado en `core`. |
 | Suplantar un teléfono | Clave de dispositivo y desafío firmado | Implementado (Sprint 3). |
 | Segundo teléfono para un alumno | Ticket presencial de un solo uso | Implementado (Sprint 3). |
-| Robo de acceso al backend | Autenticación y RBAC | Tutores y docentes por desafío firmado; administración pendiente. |
-| Robo de la base | Cero datos personales y claves selladas | Implementado (Sprint 3); KMS/HSM pendiente. |
-| Abuso de endpoints | Rate limiting y auditoría | Límites implementados; auditoría pendiente. |
+| Robo de acceso al backend | Autenticación y RBAC | Tutores, docentes y administradores por desafío firmado + `AF_ADMIN_TOKEN` y aislamiento por `schoolId` (Sprint 7). |
+| Robo de la base | Cero datos personales y claves selladas | Implementado (Sprint 3); backups cifrados (Sprint 7); KMS/HSM pendiente. |
+| Abuso de endpoints | Rate limiting y auditoría | Límites (Sprint 3) y auditoría encadenada por hash (Sprint 7). |
 | Exfiltrar datos por el canal del teléfono | Esquema WebSocket cerrado | Implementado (Sprint 3). |
-| Cliente modificado/root/jailbreak | Protección nativa y heartbeat | Pendiente. |
+| Cliente modificado/root/jailbreak | Protección nativa y heartbeat | Heartbeat del servidor y Device Admin opcional sin políticas (Sprint 6); detección de root/integridad pendiente. |
 
 ## Criptografía
 
@@ -53,7 +53,7 @@ La implementación exacta está en [`protocolo-nucleo.md`](protocolo-nucleo.md).
 No usar HS256, claves privadas dentro de la app, JWK recibidas desde el token ni
 algoritmos negociables por el emisor.
 
-## Postura del backend (Sprint 3)
+## Postura del backend (Sprints 3, 6 y 7)
 
 ### Lo que ya está resuelto
 
@@ -66,51 +66,51 @@ algoritmos negociables por el emisor.
   cifradas con AES-256-GCM (`AF_ENCRYPTION_KEY`), con datos asociados que las
   atan a su escuela. Sin `AF_ENCRYPTION_KEY` y `AF_PEPPER_KEY` el servidor no
   arranca fuera de `--dev`.
-- **Identidad del dispositivo.** Un par P-256 por teléfono; la identidad es la
-  huella de la clave. Enrolamiento con ticket presencial de un solo uso y
-  prueba de posesión; un alumno, un dispositivo; re-enrolar revoca la clave
-  anterior. El WebSocket abre con un desafío firmado.
-- **Tutores y docentes.** Sesión por desafío firmado con su clave registrada,
-  sin contraseñas. El relay verifica emisor, esquema y firma antes de reenviar.
-- **Canal cerrado.** El teléfono solo puede enviar `auth`, `ack` y `ping`, con
-  claves exactas, valores enumerados y 1 KB como máximo.
-- **Límites de peticiones** por IP, por operador y por conexión.
-- **Migraciones versionadas** con `PRAGMA user_version`.
+- **Identidad del dispositivo.** Un par P-256 por teléfono (Android Keystore en
+  `mobile/`); la identidad es la huella de la clave. Enrolamiento con ticket
+  presencial de un solo uso y prueba de posesión; un alumno, un dispositivo;
+  re-enrolar revoca la clave anterior. El WebSocket abre con un desafío firmado.
+- **Tutores, docentes y administración escolar.** Sesión por desafío firmado con
+  clave registrada, sin contraseñas. Fuera de `--dev`, el servidor exige
+  `AF_ADMIN_TOKEN` (token maestro de instancia) para crear escuelas y registrar
+  administradores; cada administrador escolar (`role: 'admin'`) queda aislado a
+  su `schoolId` (RBAC). El relay verifica emisor, esquema y firma antes de
+  reenviar.
+- **Auditoría encadenada por hash.** Las altas, emisiones de ticket,
+  enrolamientos y eventos de relay se registran en `audit_log` sin PII ni tokens
+  crudos, encadenados con SHA-256 y verificables desde
+  `GET /api/schools/:schoolId/audit`.
+- **Heartbeat y protección visible (Sprint 6).** El servidor marca `no_signal`
+  (`> 2 min` sin acuse ni actividad WS) en `GET .../status`. En Android,
+  `AulaFocoDeviceAdminReceiver` (opcional, sin políticas destructivas) detecta
+  su desactivación y reporta `PROTECTION_DISABLED`.
+- **Canal cerrado y transporte endurecido.** El teléfono solo puede enviar
+  `auth`, `ack` y `ping` (claves exactas, enums, ≤ 1 KB). En `mobile/app.json`,
+  `usesCleartextTraffic` es `false` por defecto (solo se activa con
+  `AF_ALLOW_CLEARTEXT=1` en `app.config.js` para desarrollo). El backend soporta
+  `AF_REQUIRE_TLS=1` (HTTP `426` sin HTTPS + `HSTS`), `AF_TRUST_PROXY=1`,
+  `X-Frame-Options: DENY`, `Permissions-Policy`, `X-Request-Id` y logs JSON
+  (`AF_LOG_JSON=1`).
+- **Límites de peticiones y tamaño** por IP, por operador y por conexión.
+- **Migraciones versionadas** con `PRAGMA user_version` (esquema v3), backup
+  cifrado (`scripts/backup-db.mjs`) y prueba de carga (`scripts/load-test.mjs`).
 
 ### Riesgos que siguen abiertos
 
-#### Administración sin autenticación
-
-Las altas de escuelas, alumnos, aulas, tutores, docentes y tickets de
-enrolamiento no exigen credencial. Quien llegue a esos endpoints puede emitir un
-ticket y enrolar un teléfono propio. Usarlos solo desde la red de la escuela o
-detrás de un proxy con acceso restringido.
-
 #### Secretos en el proceso
 
-`AF_ENCRYPTION_KEY` vive en la memoria del servidor: quien controle el proceso
-puede abrir las claves de escuela. El sellado protege la base y sus copias, no
-un servidor comprometido. El Sprint 7 mueve la firma a KMS/HSM.
+`AF_ENCRYPTION_KEY`, `AF_PEPPER_KEY` y `AF_ADMIN_TOKEN` viven en la memoria del
+servidor: quien controle el proceso puede abrir las claves de escuela. El
+sellado protege la base y sus copias, no un servidor comprometido. Antes de
+operación a escala, mover la firma a KMS/HSM.
 
-#### Clave del dispositivo en software
+#### Detección de integridad del cliente y hardware real
 
-Hasta el Sprint 2 (Android Keystore) y el Sprint 5 (Secure Enclave), la clave del
-teléfono la genera el cliente en software (el simulador web la guarda en
-`localStorage`). La app móvil actual todavía usa el enrolamiento anterior y no
-funciona con este backend hasta el Sprint 2.
+El núcleo Kotlin y el módulo nativo Android están completos, pero aún faltan las
+pruebas físicas en Android 13–16 (Samsung/Xiaomi), la detección de root o APK
+modificado y la implementación iOS (Sprints 4 y 5).
 
-#### Transporte
-
-En desarrollo se usa HTTP/WS sin TLS. En producción: HTTPS/WSS, `AF_CORS_ORIGINS`
-con la lista de orígenes, y un proxy que fije la IP real del cliente para los
-límites de peticiones.
-
-La app del alumno del MVP habilita tráfico HTTP (`usesCleartextTraffic` en
-`mobile/app.json`) solo para hablar con el servidor de desarrollo. Las firmas
-protegen los mensajes, pero no la confidencialidad del canal: antes del piloto,
-servir HTTPS/WSS y quitar esa opción.
-
-#### Privacidad residual
+#### Privacidad residual y revisión legal
 
 Aunque no haya datos personales, la base relaciona seudónimos, aulas y estado de
 bloqueo. Aplicar retención, borrado, consentimiento y revisión conforme a la
@@ -119,22 +119,22 @@ jurisdicción (normativa local de protección de datos personales).
 ## Requisitos antes de producción
 
 - [x] Autenticación de dispositivos, tutores y docentes (Sprint 3).
-- [ ] Autenticación de la administración escolar.
-- [ ] RBAC y aislamiento por `schoolId` para la administración.
+- [x] Autenticación de la administración escolar (`AF_ADMIN_TOKEN` + ES256 `role: 'admin'`, Sprint 7).
+- [x] RBAC y aislamiento por `schoolId` para la administración (Sprint 7).
 - [x] Claves privadas selladas en la base (Sprint 3).
 - [ ] KMS/HSM para claves privadas y rotación documentada.
-- [ ] TLS obligatorio, WSS y CORS restringido.
+- [x] Soporte TLS obligatorio (`AF_REQUIRE_TLS=1`, HSTS), encabezados de seguridad, CORS y `usesCleartextTraffic: false` por defecto (Sprint 7). *(Falta desplegarlo detrás del proxy HTTPS/WSS del entorno real.)*
 - [x] Límites de peticiones y de tamaño (Sprint 3).
-- [ ] Auditoría inmutable de cambios y comandos.
-- [ ] Backups cifrados y restauración probada.
-- [x] Migraciones de base versionadas (Sprint 3).
+- [x] Auditoría encadenada por hash de cambios y comandos (Sprint 7).
+- [x] Backups cifrados y restauración probada en test automatizado (`scripts/backup-db.mjs`, Sprint 7).
+- [x] Migraciones de base versionadas (Sprint 3 / v3 en Sprint 7).
 - [x] Validación completa del token en el relay (Sprint 3).
-- [x] Pruebas de integración HTTP/WebSocket (Sprint 3).
-- [ ] Pruebas de carga.
+- [x] Pruebas de integración HTTP/WebSocket y E2E (Sprint 3 / PR #1 / Sprint 7).
+- [x] Script de prueba de carga (`scripts/load-test.mjs`, Sprint 7). *(Validar 1 000 conexiones en el hardware objetivo.)*
 - [ ] Revisión de privacidad, consentimiento y retención.
-- [ ] Port de `core` a Swift/Kotlin con todos los vectores.
-- [ ] Detección de app modificada, root/jailbreak y pérdida de heartbeat.
-- [ ] Política de incidentes y revocación de dispositivos.
+- [x] Port de `core` a Kotlin con todos los vectores (Sprint 1). *(Falta `core-swift`, Sprint 4.)*
+- [ ] Detección de app modificada y root/jailbreak *(heartbeat y Device Admin opcional ya implementados en Sprint 6)*.
+- [ ] Piloto de 2 semanas en aula real, política de incidentes y firma release del APK fuera del repo.
 
 ## Reporte responsable
 

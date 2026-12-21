@@ -489,19 +489,32 @@ Android: `@peculiar/asn1-android@3.0.0` en el backend.
 - [ ] Desinstalar, forzar detención o desactivar la accesibilidad aparece en la
       consola docente en menos de 3 min.
 
+**Avance (2026-12-21, Android).** Implementados `backend/src/heartbeat.ts`
+(`no_signal` > 2 min), `AulaFocoDeviceAdminReceiver.kt` opcional y sin
+políticas (`PROTECTION_DISABLED`), interruptor voluntario en `TutorView.tsx` y
+visualización de `Sin señal (> 2 min)` y `PROTECTION_DISABLED` en
+`TeacherView.tsx`. Pendientes: `Authorization.swift` (iOS, Sprint 5) y
+validación física en Android 13–16 (< 3 min).
+
 ### Sprint 7 — Endurecimiento y piloto (2 semanas o más)
 
 Pendientes de la checklist de [seguridad](seguridad.md):
 
-- TLS / WSS obligatorio, CORS con lista de orígenes, encabezados de seguridad.
-- Claves de escuela y de tiempo en KMS/HSM (reemplaza el sellado del Sprint 3).
-- Registro de auditoría encadenado por hash para cambios de padrones y
-  notificación a los tutores (§2).
-- Backups cifrados y restauración probada.
-- Prueba de carga: 1 000 teléfonos conectados por escuela.
-- Revisión de privacidad y legal conforme a la normativa local de protección
-  de datos personales.
-- Piloto en un aula durante dos semanas con la checklist QA-01 a QA-08.
+- [x] Autenticación de administración (`AF_ADMIN_TOKEN` + sesiones ES256
+      `role: 'admin'` aisladas por `schoolId`), `AF_REQUIRE_TLS=1` / HSTS,
+      `AF_TRUST_PROXY=1`, encabezados de seguridad, `X-Request-Id` y logs JSON
+      (`AF_LOG_JSON=1`).
+- [x] `usesCleartextTraffic: false` por defecto en `mobile/app.json` (dev con
+      `AF_ALLOW_CLEARTEXT=1` en `mobile/app.config.js`).
+- [x] Auditoría encadenada por hash (`audit_log`, `GET /api/schools/:schoolId/audit`).
+- [x] Backups cifrados con restauración verificada (`scripts/backup-db.mjs`) y
+      script de prueba de carga (`scripts/load-test.mjs`).
+- [ ] Claves de escuela y de tiempo en KMS/HSM (reemplaza el sellado del Sprint 3).
+- [ ] Despliegue HTTPS/WSS real, APK release firmado fuera del repo y prueba de
+      carga de 1 000 teléfonos en el servidor objetivo.
+- [ ] Revisión de privacidad y legal conforme a la normativa local de protección
+      de datos personales.
+- [ ] Piloto en un aula durante dos semanas con la checklist QA-01 a QA-08.
 
 ## 7. Dependencias consolidadas
 

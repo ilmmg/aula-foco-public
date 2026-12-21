@@ -14,11 +14,11 @@ Tokens are compact JWS strings carried as opaque values.
 | Student phone | Its own P-256 key pair; answers a signed challenge when opening the WebSocket | `POST /api/enroll`, `/ws` |
 | Guardian | Their registered ES256 key pair; session via signed challenge | `POST /api/grants`, `POST /api/revocations` |
 | Teacher | Their registered ES256 key pair; session via signed challenge | `POST /api/commands`, `GET …/status` |
-| School (administration) | **None in the MVP** | Creating schools, students, classrooms, guardians, teachers, and tickets |
+| School (administration) | `AF_ADMIN_TOKEN` (instance) or `schoolId`-scoped ES256 `role: "admin"` session (open in `--dev` without token) | Creating schools, students, classrooms, guardians, teachers, admins, tickets, and audit reads |
 
-> **Security:** administration endpoints are still unauthenticated. Do not
-> publish them to the Internet: use them only from the school network or behind
-> a proxy with restricted access.
+> **Security:** outside `--dev`, the server requires `AF_ADMIN_TOKEN` on
+> startup and rejects unauthenticated administration requests (`401` / `403`).
+> In production, always serve behind HTTPS/WSS (`AF_REQUIRE_TLS=1`).
 
 ## No personal data
 
@@ -33,8 +33,18 @@ guardian's browser, in a local alias file.
 ### `GET /health`
 
 ```json
-{ "ok": true, "timestamp": 1730000000000, "service": "aulafoco-backend" }
+{
+  "ok": true,
+  "timestamp": 1730000000000,
+  "service": "aulafoco-backend",
+  "schemaVersion": 3,
+  "connectedDevices": 0,
+  "adminAuthEnabled": true,
+  "tlsRequired": true
+}
 ```
+
+Returns `503` if the SQLite check fails.
 
 ## Schools
 
@@ -46,7 +56,8 @@ guardian's browser, in a local alias file.
 
 ### `POST /api/schools`
 
-Body: `{ "id": "escuela-1", "name": "Escuela 1" }`. Returns the school and its
+Requires `Authorization: Bearer <AF_ADMIN_TOKEN>` outside `--dev`. Body:
+`{ "id": "escuela-1", "name": "Escuela 1" }`. Returns the school and its
 public keys; an existing school is kept. The school name is an institutional
 label, not personal data.
 
@@ -54,6 +65,50 @@ label, not personal data.
 
 Returns the name, public JWKs, and `schoolKid`/`timeKid`. Never exposes private
 keys, which are also sealed in the database with `AF_ENCRYPTION_KEY`.
+
+## School administration and audit log
+
+Requires `Authorization: Bearer <AF_ADMIN_TOKEN>` or an ES256 `role: "admin"`
+session bound to the matching `:schoolId` (another `schoolId` gets `403`).
+
+### `GET /api/schools/:schoolId/admins`
+
+```json
+{
+  "ok": true,
+  "admins": [{ "adminId": "adm-1", "status": "active", "publicJwk": { "kty": "EC", "crv": "P-256", "x": "…", "y": "…" }, "createdAt": 1730000000000 }]
+}
+```
+
+### `POST /api/schools/:schoolId/admins`
+
+Body: `{ "adminId": "adm-1", "publicJwk": { … }, "status": "active" }`.
+Registers or updates a school administrator (`active` | `suspended`) and records
+`admin.register` in the audit log.
+
+### `GET /api/schools/:schoolId/audit?limit=50`
+
+Returns the latest events from the SHA-256 hash-chained audit log (`limit`
+between `1` and `500`, without PII or raw tokens) and overall chain status:
+
+```json
+{
+  "ok": true,
+  "chain": { "valid": true, "total": 11, "brokenAtSeq": null },
+  "entries": [{
+    "seq": 11,
+    "schoolId": "escuela-demo",
+    "actorRole": "teacher",
+    "actorId": "docente-1",
+    "action": "relay.command",
+    "targetId": "cmd-1",
+    "payloadHash": "…",
+    "prevHash": "…",
+    "entryHash": "…",
+    "createdAt": 1730000000000
+  }]
+}
+```
 
 ## Students and enrollment
 
@@ -177,10 +232,13 @@ Returns the latest signed classroom token.
 ### `GET /api/schools/:schoolId/classrooms/:classroomId/status`
 
 Requires a session of a **teacher of that classroom** (`Authorization: Bearer …`).
+Includes server-side heartbeat evaluation (`noSignalThresholdMs = 120000`).
 
 ```json
 {
   "ok": true,
+  "sessionActive": true,
+  "noSignalThresholdMs": 120000,
   "acks": [{
     "studentId": "s…",
     "deviceEnrolled": true,
@@ -188,14 +246,20 @@ Requires a session of a **teacher of that classroom** (`Authorization: Bearer �
     "reason": "LOCKED",
     "lockedUntil": 1730003600000,
     "quality": "synced",
-    "updatedAt": 1730000000000
+    "updatedAt": 1730000000000,
+    "connected": true,
+    "lastSeenAt": 1730000000000,
+    "signal": "active",
+    "noSignal": false
   }]
 }
 ```
 
-`locked` is `null` until the phone sends its first acknowledgement.
+`locked` is `null` until the phone sends its first acknowledgement. `signal` is
+`"active"`, `"no_signal"` (enrolled with no ack or WS activity for > 2 min), or
+`"unenrolled"`.
 
-## Guardian and teacher sessions
+## Guardian, teacher, and admin sessions
 
 ### `POST /api/auth/challenge`
 
@@ -212,8 +276,8 @@ The challenge is valid for 60 seconds and can be used once.
   "challengeId": "…",
   "role": "guardian",
   "schoolId": "escuela-demo",
-  "scopeId": "<studentId for a guardian, classroomId for a teacher>",
-  "subjectId": "<gid or tid>",
+  "scopeId": "<studentId for a guardian, classroomId for a teacher, schoolId for an admin>",
+  "subjectId": "<gid, tid, or adminId>",
   "sig": "<ES256 r||s signature of af-operator-auth:v1:<nonce>:<role>:<schoolId>:<scopeId>:<subjectId>>"
 }
 ```
@@ -222,10 +286,10 @@ The challenge is valid for 60 seconds and can be used once.
 { "ok": true, "token": "<43 characters>", "expiresAt": 1730043200000 }
 ```
 
-The signature is verified with the guardian's or teacher's registered key. An
-unknown operator and a bad signature get the same `403 Credenciales inválidas`.
-Sessions last 12 hours, are bound to role, school, scope, and subject, and the
-server stores only the token's hash.
+The signature is verified with the guardian's, teacher's, or school admin's
+registered key. An unknown operator and a bad signature get the same
+`403 Credenciales inválidas`. Sessions last 12 hours, are bound to role, school,
+scope, and subject, and the server stores only the token's hash.
 
 ## Time
 

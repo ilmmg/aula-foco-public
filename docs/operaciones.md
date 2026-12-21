@@ -67,39 +67,73 @@ Invoke-RestMethod -Method Post `
   -Body '{"schoolId":"escuela-demo","nonce":"nonce-16-caracteres"}'
 ```
 
-## Persistencia
+## Persistencia, entorno y operación (piloto)
 
-Variables:
+Variables de entorno:
 
 ```bash
-AF_ENCRYPTION_KEY=<43 caracteres>
-AF_PEPPER_KEY=<43 caracteres>
+AF_ENCRYPTION_KEY=<43 caracteres base64url>
+AF_PEPPER_KEY=<43 caracteres base64url>
+AF_ADMIN_TOKEN=<43 caracteres base64url, obligatoria fuera de --dev>
+AF_REQUIRE_TLS=1       # rechaza HTTP sin HTTPS (426) salvo /health y emite HSTS
+AF_TRUST_PROXY=1       # lee X-Forwarded-For solo detrás de un proxy de confianza
+AF_LOG_JSON=1          # logs estructurados de una línea con requestId
+AF_CORS_ORIGINS=https://portal.ejemplo.org
 DB_PATH=./data/aulafoco.db
 PORT=3000
 ```
 
-Respaldar las dos claves aparte de la base: sin `AF_ENCRYPTION_KEY`, un
-respaldo de la base no sirve, porque las claves de escuela están selladas.
+Respaldar las claves aparte de la base: sin `AF_ENCRYPTION_KEY`, un respaldo de
+la base no sirve porque las claves de escuela están selladas.
 
-Antes de respaldar, detener el proceso o usar una copia consistente de SQLite.
-Para un respaldo local simple:
+### Backups cifrados (WAL-safe)
 
 ```bash
-sqlite3 ./data/aulafoco.db ".backup './data/aulafoco.backup.db'"
+node scripts/backup-db.mjs backup ./data/aulafoco.db ./backups/af.enc "$AF_ENCRYPTION_KEY"
+node scripts/backup-db.mjs verify ./backups/af.enc "$AF_ENCRYPTION_KEY"
+node scripts/backup-db.mjs restore ./backups/af.enc ./data/aulafoco.restored.db "$AF_ENCRYPTION_KEY"
 ```
 
+El script toma una instantánea consistente con `VACUUM INTO`, la cifra con
+AES-256-GCM (`AFBK1`) y verifica SHA-256 e integridad SQLite.
+
+### Prueba de carga
+
+```bash
+node scripts/load-test.mjs --devices 1000
+```
+
+### Proxy HTTPS/WSS (ejemplo Caddy)
+
+```caddyfile
+aulafoco.ejemplo.org {
+  reverse_proxy 127.0.0.1:3000
+}
+```
+
+### APK Android: dev vs release
+
+- En `mobile/app.json`, `usesCleartextTraffic` es `false` por defecto (piloto y
+  producción solo HTTPS/WSS).
+- Para compilar un APK de desarrollo que hable por HTTP en LAN:
+  `AF_ALLOW_CLEARTEXT=1 npx expo prebuild --platform android --clean --no-install`
+  (`mobile/app.config.js`).
+- Para el piloto, firmar el APK release con un keystore propio **fuera del repo**
+  (decisión D5) y conservar siempre la misma clave para las actualizaciones.
+
 Para bases en archivo, el backend activa modo `WAL` y `busy_timeout = 5000`.
-El esquema se crea y migra automáticamente al arrancar con `PRAGMA user_version`;
-cualquier cambio de esquema debe probarse sobre una copia y documentarse en el mismo cambio.
+El esquema se crea y migra automáticamente al arrancar con `PRAGMA user_version`
+(versión actual: `3`); cualquier cambio de esquema debe probarse sobre una copia
+y documentarse en el mismo cambio.
 
 ## Actualizaciones
 
 1. Detener el servicio.
-2. Respaldar la base.
-3. Actualizar el checkout y ejecutar `npm install`.
-4. Ejecutar `npm run check` en `core` y `backend`.
-5. Arrancar y comprobar `/health`.
-6. Verificar que la base y los padrones sean accesibles.
+2. Respaldar la base con `scripts/backup-db.mjs backup`.
+3. Actualizar el checkout y ejecutar `npm run install:all`.
+4. Ejecutar `npm run check` y `npm test` en la raíz.
+5. Arrancar y comprobar `/health` (`schemaVersion: 3`, `ok: true`).
+6. Verificar la cadena de auditoría en `GET /api/schools/:schoolId/audit`.
 
 No actualizar directamente en una base de producción sin una estrategia de
 rollback. El MVP no tiene migraciones reversibles ni alta disponibilidad.
